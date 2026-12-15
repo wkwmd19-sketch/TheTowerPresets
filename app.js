@@ -219,6 +219,7 @@
         const count=GAME_SOURCE_COUNT[group];
         const defaultIndex=index>=0 && index<count?index:(p.id==='tournament'?1:'custom');
         let choice=Object.hasOwn(oldSelections,group)?oldSelections[group]:defaultIndex;
+        if(group==='perks'&&saved?.presets&&!Object.hasOwn(oldSelections,group))choice='custom';
         if(choice!=='custom'&&(!Number.isInteger(Number(choice))||Number(choice)<0||Number(choice)>=count))choice='custom';
         if(choice!=='custom')choice=Number(choice);
         // The older tournament could already have unique manually edited values.
@@ -1023,11 +1024,12 @@ function openHistory() {
       const message=`${file.name} 파일을 정상적으로 읽었습니다.\n\n`+
         `갱신: 불협 전투기록(T1~T24), 작업장 5종, 봇 5종, 카드 5종, 가디언 2종, 카드 마스터리\n`+
         (data.banks?.perks?.length?`특전 프리셋 ${data.banks.perks.length}종 (첫 특전·금지·자동선택 순위)\n`:'특전 프리셋: 이 DAT에서 확인되지 않아 기존 설정 유지\n')+
+        (data.banks?.perks?.length?'특전 항목의 드롭다운에서 불러온 프리셋을 선택할 수 있습니다. 직접 설정은 보존됩니다.\n':'')+
         `유지: 직접 설정 프리셋, 운영방향, 연구실, 모듈, 적 우선순위 및 잠금 설정\n\n`+
         `연결된 게임 프리셋 값만 교체합니다. 갱신 전 JSON 백업을 권장합니다. 진행할까요?`;
       if(!confirm(message))return;
       applyAllowedImport(data);
-      toast(data.banks?.perks?.length?'DAT 데이터와 특전 프리셋을 갱신했습니다.':'특전 프리셋은 찾지 못해 기존 설정을 유지했습니다.');
+      toast(data.banks?.perks?.length?`DAT 데이터와 특전 프리셋 ${data.banks.perks.length}종을 갱신했습니다.`:'DAT 데이터를 갱신했습니다. 특전은 인식되지 않아 기존 설정을 유지했습니다.');
     } catch (error) {
       console.error('DAT 가져오기 실패:',error);
       alert('DAT 파일을 불러오지 못했습니다.\n'+(error?.message||'알 수 없는 오류'));

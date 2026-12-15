@@ -279,96 +279,35 @@
   // v30 adds independent perk-preset slots. The field layout is checked
   // conservatively: unknown/unverified saves do not overwrite manual perks.
   function readPerkPresetBanks(root){
+    // Verified v30 structure: List<PerkPresetData>. Read only the used entries,
+    // never the zero/null-filled backing array. -1 means an unused slot.
     const labels=globalThis.TOWER_NAME_MAPS?.perks||{};
-    const validIndices=Object.keys(labels).map(Number).filter(Number.isInteger);
-    const getList=value=>{
-      if(Array.isArray(value))return value;
-      if(value&&Array.isArray(value._items)&&Number.isInteger(value._size))return value._items.slice(0,value._size);
-      return null;
-    };
-    const getValue=record=>record&&typeof record==='object'&&'value__' in record?record.value__:record;
-    const readIds=(raw,allowScalar=false)=>{
-      const seq=getList(raw)??(allowScalar&&raw!==undefined&&raw!==null?[raw]:[]);
-      if(!Array.isArray(seq))return null;
-      const result=[];
-      for(const entry of seq){
-        const value=getValue(entry);
-        if(value===null||value===undefined||value===''||value===-1)continue;
-        if(typeof value==='string'&&Object.values(labels).includes(value)){
-          const id=Number(Object.keys(labels).find(k=>labels[k]===value));result.push(id);continue;
-        }
-        if(!Number.isInteger(Number(value))||Number(value)<0)return null;
-        result.push(Number(value));
-      }
-      return result;
-    };
-    const field=(row,keys)=>{
-      if(!row||typeof row!=='object')return undefined;
-      for(const key of keys)if(Object.hasOwn(row,key))return row[key];
-      const actual=Object.keys(row).find(k=>keys.some(name=>name.toLowerCase()===k.toLowerCase()));
-      return actual?row[actual]:undefined;
-    };
-    const banKeys=['bannedPerksIndex','bannedPerksIndices','bannedPerks','banPerks','bannedPerkIndices'];
-    const orderKeys=['autoPickOrder','autoPickPerkOrder','autoPickRanking','autoPickRankingOrder','perkAutoPickOrder','autoPickPerkRanking'];
-    const firstKeys=['firstPerkIndices','firstPerkIndexes','firstPerkChoiceIndices','firstPerks','firstPerkChoices','firstPerkIndex','firstPerkChoice'];
-    const names=['perkPresetNames','perkPresetName','perksPresetNames','perksPresetName','presetPerkNames','presetPerkName'];
-    const matrixRows=(row)=>{
-      const banRaw=field(row,banKeys),orderRaw=field(row,orderKeys),firstRaw=field(row,firstKeys);
-      if(banRaw===undefined||orderRaw===undefined)return null;
-      const bans=readIds(banRaw),order=readIds(orderRaw);
-      if(!bans||!order)return null;
-      let first=readIds(firstRaw,true);
-      if(first===null)return null;
-      first??=[];
-      for(const key of ['firstPerkIndex2','firstPerkIndex3','secondPerkIndex','thirdPerkIndex']){
-        const n=field(row,[key]);if(n!==undefined){const list=readIds(n,true);if(list===null)return null;first.push(...list);}
-      }
-      const unknown=[...bans,...order,...first].filter(n=>!validIndices.includes(n));
-      if(unknown.length)return null; // A new or unmapped perk must not be silently lost.
-      if(bans.length>9||first.length>3||order.length>40)return null;
-      const uniqueBan=[...new Set(bans)],seen=new Set(uniqueBan);
-      const priority=[...new Set(order)].filter(n=>!seen.has(n));
-      const unranked=validIndices.filter(n=>!seen.has(n)&&!priority.includes(n));
-      const full=[...priority,...unranked,...uniqueBan];
-      return {
-        fields:{
-          firstPerks:first.map(n=>labels[n]).join('\n'),
-          perks:`금지 특전 (${uniqueBan.length}개):\n`+uniqueBan.map(n=>`• ${labels[n]}`).join('\n'),
-          perkOrder:full.map((n,i)=>`${String(i+1).padStart(2,'0')}. ${labels[n]}`).join('\n')
-        },
-        perkRankCount:Math.min(13,priority.length)
-      };
-    };
-    // Prefer records with a full per-preset object, not a global perk value.
-    const collections=Object.entries(root)
-      .filter(([key])=>/perk.*preset|preset.*perk/i.test(key))
-      .map(([key,value])=>({key,rows:getList(value)}))
-      .filter(item=>item.rows&&item.rows.length>=2&&item.rows.length<=5&&item.rows.every(row=>row&&typeof row==='object'&&!Array.isArray(row)));
-    for(const {rows} of collections){
-      const banks=rows.map(matrixRows);
-      if(banks.every(Boolean)){
-        return {banks,names:rows.map((row,i)=>String(field(row,['presetName','name','displayName'])||`특전 프리셋 ${i+1}`).slice(0,64))};
-      }
+    const holder=root.perkPresets;
+    if(holder==null)return null;
+    const readList=value=>Array.isArray(value)?value:value&&Array.isArray(value._items)&&Number.isInteger(value._size)&&value._size>=0&&value._size<=value._items.length?value._items.slice(0,value._size):null;
+    const rows=readList(holder);
+    if(!rows||rows.length<2||rows.length>5)return null;
+    const known=Object.keys(labels).map(Number);
+    const names=[],banks=[];
+    for(const row of rows){
+      if(!row||row.typeName!=='PerkPresetData'||typeof row.presetName!=='string')return null;
+      const bans=readList(row.bannedPerkIndices),order=readList(row.autoPickOrder),first=readList(row.firstPerkIndices);
+      if(!bans||!order||!first||bans.length>9||order.length>known.length||first.length>3)return null;
+      const valid=n=>Number.isInteger(n)&&(n===-1||Object.hasOwn(labels,n));
+      if(![...bans,...order,...first].every(valid)||first.some(n=>n>=20))return null;
+      const uniqueBan=[...new Set(bans.filter(n=>n!==-1))],banSet=new Set(uniqueBan);
+      const priority=[...new Set(order.filter(n=>n!==-1&&!banSet.has(n)))];
+      const remaining=known.filter(n=>!banSet.has(n)&&!priority.includes(n));
+      const full=[...priority,...remaining,...uniqueBan];
+      const rankLevel=Number.isInteger(root.researchLevel?.[153])?Math.max(0,Math.min(13,root.researchLevel[153])):13;
+      names.push(row.presetName.slice(0,64)||('특전 프리셋 '+(names.length+1)));
+      banks.push({fields:{
+        firstPerks:first.map(n=>n===-1?'':labels[n]).join('\n'),
+        perks:'금지 특전 ('+uniqueBan.length+'개):\n'+uniqueBan.map(n=>'• '+labels[n]).join('\n'),
+        perkOrder:full.map((n,i)=>String(i+1).padStart(2,'0')+'. '+labels[n]).join('\n')
+      },perkRankCount:Math.min(rankLevel,priority.length)});
     }
-    // Some Unity builds save a name array plus parallel matrices.
-    const nameKey=names.find(key=>getList(root[key])?.length>=2&&getList(root[key])?.length<=5);
-    if(!nameKey)return null;
-    const savedNames=getList(root[nameKey]);
-    const parallel=Object.fromEntries(Object.keys(root).map(k=>[k.toLowerCase(),root[k]]));
-    const getMatrix=(keys)=>{
-      for(const k of keys){
-        const exact=parallel[k.toLowerCase()];const list=getList(exact);
-        if(list&&list.length>=savedNames.length)return list;
-      }
-      return null;
-    };
-    const bans=getMatrix(['bannedPerksIndexPresets','bannedPerksPresets','perkPresetBannedPerks','perkPresetBans','presetBannedPerksIndex']);
-    const order=getMatrix(['autoPickOrderPresets','perkPresetAutoPickOrder','perkPresetAutoPickOrders','presetAutoPickOrder','autoPickRankingPresets']);
-    const first=getMatrix(['firstPerkIndexPresets','perkPresetFirstPerkIndex','perkPresetFirstPerks','presetFirstPerkIndex','firstPerksPresets']);
-    if(!bans||!order)return null;
-    const banks=savedNames.map((_,i)=>matrixRows({bannedPerksIndex:bans[i],autoPickOrder:order[i],firstPerkIndices:first?.[i]??[]}));
-    if(banks.some(x=>!x))return null;
-    return {banks,names:savedNames.map((n,i)=>typeof n==='string'&&n.trim()?n.trim().slice(0,64):`특전 프리셋 ${i+1}`)};
+    return {banks,names};
   }
 
   function extractAllowedGameData(root,fileName){
