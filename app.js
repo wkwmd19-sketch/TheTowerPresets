@@ -135,9 +135,40 @@
   let presets = load();
   let sourceName = INITIAL?.source || '초기 기록';
   let waveRows = clone(INITIAL?.waves || []);
+  function normalizeBotBonuses(raw){
+    if(!raw||typeof raw!=='object')return null;
+    const bounded=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max?n:null;
+    const labs={};
+    for(const name of Object.keys(BOT_CONFIG)){
+      const row=raw.labs?.[name];
+      if(row&&typeof row==='object')labs[name]={cooldownLab:bounded(row.cooldownLab,25),durationLab:bounded(row.durationLab,20)};
+    }
+    return {labs,relicRange:bounded(raw.relicRange,100),vaultRange:bounded(raw.vaultRange,8),
+      harnessMain:[5,8,11,15].includes(raw.harnessMain)?raw.harnessMain:null,
+      harnessAssist:[5,8,11,15].includes(raw.harnessAssist)?raw.harnessAssist:null,
+      burnStack:bounded(raw.burnStack,5),lingerLab:bounded(raw.lingerLab,20)};
+  }
+  function botStatBreakdown(name,index,entry,level,saved,bonuses,generator){
+    const [label,max,base,increase,unit]=entry;
+    const raw=Math.round((base+increase*Math.max(0,Math.min(max,Number(level)||0)))*100)/100;
+    const parts=[],unknown=[];
+    const lab=bonuses?.labs?.[name]||saved||{};
+    const add=(name,value)=>{if(value===null||value===undefined)unknown.push(name);else if(value!==0)parts.push({name,value});};
+    if(index===1)add('연구',Number.isInteger(lab.cooldownLab)?-Math.min(25,Math.max(0,lab.cooldownLab)):null);
+    if(index===0&&['골봇','증폭봇','봇봇'].includes(name))add('연구',Number.isInteger(lab.durationLab)?Math.min(20,Math.max(0,lab.durationLab))*.5:null);
+    if(index===3){
+      add('유물',bonuses?.relicRange);
+      add('금고',bonuses?.vaultRange);
+      if(generator[0]==='하네스')add('주 하네스',bonuses?.harnessMain);
+      else if(generator[1]==='하네스')add('보조 하네스',bonuses?.harnessAssist);
+    }
+    return {raw,total:Math.round((raw+parts.reduce((sum,p)=>sum+p.value,0))*100)/100,parts,unknown,unit};
+  }
+  let botBonuses=null;
   let masteredCards = clone(INITIAL?.masteredCards || []);
   try {
     const restored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    botBonuses=normalizeBotBonuses(restored?.botBonuses);
     if (Array.isArray(restored?.waves) && restored.waves.length === 24) waveRows = restored.waves;
     if (Array.isArray(restored?.masteredCards)) masteredCards = restored.masteredCards.filter(x=>typeof x==='string').slice(0,64);
     if (typeof restored?.source === 'string' && restored.source.length < 128) sourceName = restored.source;
@@ -292,7 +323,7 @@
   function persist() {
     captureAllCurrentSources();
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, waves: waveRows, source: sourceName, masteredCards }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, waves: waveRows, source: sourceName, masteredCards, botBonuses }));
       canPersist = true;
       $('saveStatus').innerHTML = '<span class="status-dot"></span> 저장됨';
     } catch (_) {
@@ -466,24 +497,27 @@ function toggleBotPlus(name,kind){
 function renderBotStat(name,index,entry,level,editable){
   const [label,max,base,increase,unit]=entry;
   const saved=ensureBotStats(name);
-  const adjustment=label==='쿨다운'?-Math.max(0,Math.min(25,Number(saved.cooldownLab)||0)):label==='지속시간'&&['골봇','증폭봇','봇봇'].includes(name)?Math.max(0,Math.min(20,Number(saved.durationLab)||0))*.5:0;
-  const actual=Math.round((base+increase*level+adjustment)*100)/100;
-  const n=Number.isInteger(actual)?String(actual):actual.toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
+  const breakdown=botStatBreakdown(name,index,entry,level,saved,botBonuses,moduleParts(current().fields.slot3));
+  const n=String(breakdown.total);
+  const detail=breakdown.parts.map(p=>p.name+' '+(p.value>0?'+':'')+p.value+unit).join(' · ');
   return `<div class="bot-stat ${level===max?'is-max':''}">
     <div class="bot-stat-name">${escapeHtml(label)}${level===max?'<span class="bot-max">MAX</span>':''}</div>
     <div class="bot-stat-level">${level} <span>/ ${max}</span></div>
-    <div class="bot-stat-value">${n}${escapeHtml(unit)}${adjustment?` <small title="DAT에서 읽은 연구 효과">(연구 ${adjustment>0?'+':''}${adjustment}초)</small>`:''}</div>
+    <div class="bot-stat-value">${n}${escapeHtml(unit)}</div>
+    ${detail||breakdown.unknown.length?`<div class="bot-bonus-detail">${detail?escapeHtml('기본 '+breakdown.raw+unit+' · '+detail):''}${breakdown.unknown.length?`<span>미확인: ${escapeHtml(breakdown.unknown.join(' · '))}</span>`:''}</div>`:''}
     ${editable?`<div class="tile-buttons"><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="${index}" data-direction="-1" aria-label="${escapeHtml(name)} ${escapeHtml(label)} 감소">−</button><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="${index}" data-direction="1" aria-label="${escapeHtml(name)} ${escapeHtml(label)} 증가">+</button></div>`:''}
   </div>`;
 }
 function renderBots(editable){
   const on=enabledBots();
-  return `<div class="bot-editor">${editable?`<div class="bot-enable-controls"><span>활성 봇 선택</span>${BOT_NAMES.map(name=>`<button type="button" class="bot-toggle ${on.includes(name)?'active':''}" data-bot-toggle="${escapeHtml(name)}" aria-pressed="${on.includes(name)}">${escapeHtml(name)}</button>`).join('')}</div>`:''}
+  return `<div class="bot-editor"><p class="bot-bonus-note">${botBonuses?'DAT 기준 연구·유물·금고 및 선택 모듈의 확인된 보너스 합산 · 전투 중 중첩·타워 범위에 따른 실제 반경 변화 제외':'연구·유물·금고 보너스 확인을 위해 최신 DAT를 다시 불러오세요.'}</p>${editable?`<div class="bot-enable-controls"><span>활성 봇 선택</span>${BOT_NAMES.map(name=>`<button type="button" class="bot-toggle ${on.includes(name)?'active':''}" data-bot-toggle="${escapeHtml(name)}" aria-pressed="${on.includes(name)}">${escapeHtml(name)}</button>`).join('')}</div>`:''}
     ${on.length?`<div class="bot-panels">${on.map(name=>{
       const cfg=BOT_CONFIG[name],saved=ensureBotStats(name),levels=saved.levels||[0,0,0,0];
       const plus=saved.plusLocked===true, enabled=saved.plusEnabled===true;
-      return `<div class="bot-panel"><div class="bot-panel-title"><strong>${escapeHtml(name)}</strong><span>레벨별 스탯</span></div><div class="bot-stats">${cfg.stats.map((entry,i)=>renderBotStat(name,i,entry,levels[i]||0,editable)).join('')}</div>
-        ${cfg.plus?`<div class="bot-plus bot-plus-area ${plus?'is-locked':''} ${enabled?'is-enabled':''}"><div class="bot-plus-row"><span>${plus?'🔒 ':''}${escapeHtml(cfg.plus.name)}</span><strong>${saved.plusLevel||0} / ${cfg.plus.max}</strong></div><div class="bot-plus-row"><span class="plus-status">${enabled?'활성화':'비활성화'}</span>${editable?`<button type="button" data-bot-plus="${escapeHtml(name)}" data-bot-plus-action="enabled" ${plus?'disabled':''}>${enabled?'● 활성':'○ 비활성'}</button><button type="button" data-bot-plus="${escapeHtml(name)}" data-bot-plus-action="lock">${plus?'🔒 잠금 해제':'🔓 잠금'}</button>`:''}</div>${editable?`<div class="tile-buttons"><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="4" data-direction="-1" ${plus||!enabled?'disabled':''}>−</button><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="4" data-direction="1" ${plus||!enabled?'disabled':''}>+</button></div>`:''}</div>`:''}</div>`;
+      return `<div class="bot-panel"><div class="bot-panel-title"><strong>${escapeHtml(name)}</strong><span>보너스 합산 스탯</span></div><div class="bot-stats">${cfg.stats.map((entry,i)=>renderBotStat(name,i,entry,levels[i]||0,editable)).join('')}</div>
+        ${name==='화염봇'&&botBonuses?.burnStack!=null?`<p class="bot-bonus-note">화상 중첩 연구 Lv.${botBonuses.burnStack} / 5</p>`:''}
+        ${name==='천둥봇'&&botBonuses?.lingerLab!=null?`<p class="bot-bonus-note">잔류 지속시간 ${3+botBonuses.lingerLab*.5}초 (연구 Lv.${botBonuses.lingerLab} / 20)</p>`:''}
+        ${cfg.plus?`<div class="bot-plus bot-plus-area ${plus?'is-locked':''} ${enabled?'is-enabled':''}"><div class="bot-plus-row"><span>${plus?'🔒 ':''}${escapeHtml(cfg.plus.name)}</span><strong>${saved.plusLevel||0} / ${cfg.plus.max}${enabled?` · ${Math.round((cfg.plus.base+cfg.plus.per*(saved.plusLevel||0))*100)/100}${cfg.plus.unit}`:''}</strong></div><div class="bot-plus-row"><span class="plus-status">${enabled?'활성화':'비활성화'}</span>${editable?`<button type="button" data-bot-plus="${escapeHtml(name)}" data-bot-plus-action="enabled" ${plus?'disabled':''}>${enabled?'● 활성':'○ 비활성'}</button><button type="button" data-bot-plus="${escapeHtml(name)}" data-bot-plus-action="lock">${plus?'🔒 잠금 해제':'🔓 잠금'}</button>`:''}</div>${editable?`<div class="tile-buttons"><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="4" data-direction="-1" ${plus||!enabled?'disabled':''}>−</button><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="4" data-direction="1" ${plus||!enabled?'disabled':''}>+</button></div>`:''}</div>`:''}</div>`;
     }).join('')}</div>`:`<p class="field-empty">활성 봇 없음</p>`}
   </div>`;
 }
@@ -904,7 +938,7 @@ function openHistory() {
 
   function exportJson() {
     captureAllCurrentSources();
-    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
+    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, botBonuses, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
     const blob = new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url;
@@ -925,6 +959,7 @@ function openHistory() {
       const hasTournament = parsed.presets.some(p => p?.id === 'tournament' && p.fields && typeof p.fields === 'object');
       if (!confirm(hasTournament ? '현재 브라우저에 저장된 6개 프리셋을 백업 파일 내용으로 바꾸시겠습니까?' : '기존 5개 프리셋을 복원하고, 새 토너 프리셋은 토너·등반·방어런 설정을 복사해 만들까요?')) return;
       presets = normalize(parsed); presets.forEach(normalizePerkRanking); active = 'farm'; activeView = 'preset'; editable = false; editSnapshot = null; historyEditing = false;
+      botBonuses=normalizeBotBonuses(parsed.botBonuses);
       if (Array.isArray(parsed.waves) && parsed.waves.length === 24) waveRows = parsed.waves;
       if (Array.isArray(parsed.masteredCards)) masteredCards=parsed.masteredCards.filter(x=>typeof x==='string');
       if(Array.isArray(parsed.gameSourceNames)&&parsed.gameSourceNames.length===5)GAME_SOURCE_NAMES.splice(0,5,...parsed.gameSourceNames);
@@ -1007,6 +1042,7 @@ function openHistory() {
       perkSourceNames=Array.from({length:GAME_SOURCE_COUNT.perks},(_,i)=>String(data.perkNames?.[i]||perkSourceNames[i]||`특전 프리셋 ${i+1}`).slice(0,64));
       for(const p of presets){const selected=p.componentSources?.perks;if(Number.isInteger(selected)&&selected<count){applySection(p,'perks',sourceBanks.perks[selected]);normalizePerkRanking(p);}}
     }
+    if(data.botBonuses)botBonuses=normalizeBotBonuses(data.botBonuses);
     if(Array.isArray(data.masteredCards))masteredCards=clone(data.masteredCards);
     GAME_SOURCE_NAMES.splice(0,GAME_SOURCE_COUNT.workshop,...data.gameNames);
     guardianSourceNames=data.guardianNames.slice(0,2);

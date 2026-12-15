@@ -461,3 +461,6 @@ button.perk-order-banned-chip:hover{background:#623030;border-color:#ed7373}
 
 /* v1.1.17: first perk choices, saved per-perk preset */
 .first-perks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.first-perk-slot{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);padding:12px;border-radius:8px;min-width:0}.first-perk-slot>span{font-size:11px;color:var(--muted)}.first-perk-slot>strong{font-size:13px}.first-perk-slot select{width:100%;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--line-strong);padding:9px;border-radius:6px;font:inherit}@media(max-width:860px){.first-perks-grid{grid-template-columns:1fr}}
+
+/* Account-derived bot values */
+.bot-bonus-note{font-size:11px;color:var(--muted-2);line-height:1.6;margin:6px 0 10px}.bot-bonus-detail{font-size:10px;color:var(--muted-2);line-height:1.5;margin-top:5px;overflow-wrap:anywhere}.bot-bonus-detail span{display:block;color:var(--muted)}

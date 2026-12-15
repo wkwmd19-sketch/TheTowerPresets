@@ -246,6 +246,30 @@
       durationLab:durationIndex===null?0:(lab(research?.[durationIndex],20)??0)
     };
   }
+  // Account-wide bot bonuses. Relic mapping: supplied v1.6 predictor catalog.
+  function readBotBonuses(root){
+    const list=x=>Array.isArray(x)?x:x&&Array.isArray(x._items)&&Number.isInteger(x._size)&&x._size>=0&&x._size<=x._items.length?x._items.slice(0,x._size):null;
+    const enumNumber=x=>typeof x==='number'?x:x?.value__;
+    const research=list(root.researchLevel);
+    const labs=Object.fromEntries(Object.keys(BOT_LAB_FIELDS).map(name=>[name,readBotLabs(root,name)]));
+    const labValue=(i,max)=>Number.isInteger(research?.[i])&&research[i]>=0&&research[i]<=max?research[i]:null;
+    const relicRangeIds={108:2,129:1,144:2,161:1,177:1,199:2,229:1,320:2,340:1};
+    const relics=list(root.relicsUnlocked);
+    const relicRange=relics&&relics.length>340&&Object.keys(relicRangeIds).every(i=>typeof relics[i]==='boolean'||Number.isInteger(enumNumber(relics[i])))?Object.entries(relicRangeIds).reduce((total,[id,m])=>total+((relics[id]===true||enumNumber(relics[id])>=1)?m:0),0):null;
+    const pairs=root.vault?.['<UpgradesLevel>k__BackingField']?.KeyValuePairs;
+    const level=Array.isArray(pairs)?(pairs.find(p=>enumNumber(p?.key)===1810)?.value??0):null;
+    const vaultRange=Number.isInteger(level)&&level>=0&&level<=4?level*2:null;
+    const assists=list(root.assistModuleSlots);
+    const modules=[...(list(root.inventory)||[]),...(list(root.moduleEquipped)||[]),...(assists||[]).map(x=>x?.equippedModule)];
+    const rarityRange=r=>r>=10&&r<=15?15:r>=8&&r<=9?11:r>=6&&r<=7?8:r>=4&&r<=5?5:null;
+    const harnessValues=[...new Set(modules.filter(x=>x?.infoIndex===30).map(x=>rarityRange(enumNumber(x.currentRarity??x.rarity))).filter(x=>x!==null))];
+    const harnessMain=harnessValues.length===1?harnessValues[0]:null;
+    const slot=assists?.find(x=>enumNumber(x?.type)===2);
+    const efficiency=slot?.uniqueEffectEfficiencyLevel;
+    const harnessAssist=slot?.unlocked===true&&Number.isInteger(efficiency)&&efficiency>=0&&efficiency<=3&&harnessMain!==null?Math.min(harnessMain,[5,8,11,15][efficiency]):null;
+    return {labs,relicRange,vaultRange,harnessMain,harnessAssist,burnStack:labValue(106,5),lingerLab:labValue(107,20)};
+  }
+
   function readBotPresets(root){
     const bots=BOT_SAVE_FIELDS.map(([key,name])=>[name,botRow(root,key)]);
     return Array.from({length:GAME_PRESET_COUNT},(_,index)=>{
@@ -346,6 +370,7 @@
       banks:{workshop,bots,cards:cardData.cards,guardian:guardian.map(({fields})=>({fields})),...(perkPresets?{perks:perkPresets.banks}:{})},
       perkNames:perkPresets?.names||[],
       guardianNames:guardian.map(g=>g.name),
+      botBonuses:readBotBonuses(root),
       masteredCards:cardData.masteredCards
     };
   }
