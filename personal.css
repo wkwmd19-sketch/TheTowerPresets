@@ -1,0 +1,16 @@
+/* Global navigation, independent of preset and predictor styles. */
+:root{--personal-header-height:60px}
+.personal-header{height:var(--personal-header-height);position:sticky;top:0;z-index:100;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 clamp(12px,3vw,36px);background:var(--panel);border-bottom:1px solid var(--line-strong);color:var(--text)}
+.personal-wordmark{display:flex;align-items:center;gap:11px;min-width:0;white-space:nowrap;font-weight:850;font-size:17px;letter-spacing:-.03em}
+.personal-tabs{display:flex;gap:5px;align-items:center;flex:none;border:1px solid var(--line);padding:4px;border-radius:8px;background:var(--bg)}
+.personal-tab{min-width:106px;padding:8px 20px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--muted-2);font-size:13px;font-weight:800;white-space:nowrap}
+.personal-tab[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.personal-tab:hover:not([aria-pressed="true"]){color:var(--text);border-color:var(--line-strong)}
+.app-shell[hidden],#personalPredictor[hidden]{display:none!important}
+.app-shell{min-height:calc(100vh - var(--personal-header-height))}
+.section-nav-dock{top:var(--personal-header-height)}
+.setting-group,.strategy-top{scroll-margin-top:calc(var(--personal-header-height) + 90px)}
+.personal-predictor{width:100%;height:calc(100vh - var(--personal-header-height));height:calc(100dvh - var(--personal-header-height));background:#0e1117}
+.personal-predictor iframe{display:block;border:0;width:100%;height:100%;background:#0e1117}
+@media(min-width:1021px){.sidebar{top:var(--personal-header-height);height:calc(100vh - var(--personal-header-height));min-height:0;overflow-y:auto}}
+@media(max-width:540px){:root{--personal-header-height:54px}.personal-header{gap:8px;padding:0 10px}.personal-wordmark{font-size:14px;gap:5px}.personal-tab{min-width:64px;padding:8px 10px;font-size:12px}}
