@@ -96,7 +96,9 @@
             levels: cfg.stats.map((stat, idx) => Math.min(stat[1], Math.max(0, Math.trunc(Number(saved.levels[idx]) || 0)))),
             plusLevel: Math.min(cfg.plus?.max || 0, Math.max(0, Math.trunc(Number(saved.plusLevel) || 0))),
             plusEnabled: typeof saved.plusEnabled === 'boolean' ? saved.plusEnabled : Number(saved.plusLevel) > 0,
-            plusLocked: saved.plusLocked === true
+            plusLocked: saved.plusLocked === true,
+            cooldownLab: Math.max(0,Math.min(25,Math.trunc(Number(saved.cooldownLab)||0))),
+            durationLab: Math.max(0,Math.min(20,Math.trunc(Number(saved.durationLab)||0)))
           };
         }
       }
@@ -157,10 +159,12 @@
   const GAME_SOURCE_COUNT = {workshop:5,bots:5,cards:5,modules:2,guardian:2,perks:2};
   const GAME_SOURCE_NAMES = GAME_IDS.map(id=>INITIAL?.presets?.find(p=>p.id===id)?.name || id);
   let guardianSourceNames=GAME_SOURCE_NAMES.slice(0,2);
+  let botSourceNames=GAME_SOURCE_NAMES.slice();
   let perkSourceNames=['특전 프리셋 1','특전 프리셋 2'];
   try {
     const savedNames=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
     if(Array.isArray(savedNames?.gameSourceNames)&&savedNames.gameSourceNames.length===5)GAME_SOURCE_NAMES.splice(0,5,...savedNames.gameSourceNames);
+    botSourceNames=Array.isArray(savedNames?.botSourceNames)&&savedNames.botSourceNames.length===5?savedNames.botSourceNames.slice():GAME_SOURCE_NAMES.slice();
     if(Array.isArray(savedNames?.guardianSourceNames)&&savedNames.guardianSourceNames.length>=2)guardianSourceNames=savedNames.guardianSourceNames.slice(0,2);
     if(Array.isArray(savedNames?.perkSourceNames)&&savedNames.perkSourceNames.length>=2&&savedNames.perkSourceNames.length<=5){perkSourceNames=savedNames.perkSourceNames.map(n=>String(n).slice(0,64));GAME_SOURCE_COUNT.perks=perkSourceNames.length;}
     else if(Array.isArray(savedNames?.sourceBanks?.perks)&&savedNames.sourceBanks.perks.length>=2&&savedNames.sourceBanks.perks.length<=5){GAME_SOURCE_COUNT.perks=savedNames.sourceBanks.perks.length;perkSourceNames=Array.from({length:GAME_SOURCE_COUNT.perks},(_,i)=>`특전 프리셋 ${i+1}`);}
@@ -276,7 +280,7 @@
     const selected=current().componentSources?.[group];
     const count=GAME_SOURCE_COUNT[group];
     const options=Array.from({length:count},(_,i)=>{
-      const name=(group==='guardian'?guardianSourceNames[i]:group==='perks'?perkSourceNames[i]:GAME_SOURCE_NAMES[i])||`게임 ${i+1}`;
+      const name=(group==='guardian'?guardianSourceNames[i]:group==='perks'?perkSourceNames[i]:group==='bots'?botSourceNames[i]:GAME_SOURCE_NAMES[i])||`게임 ${i+1}`;
       // The module and guardian catalogs have only two save slots.
       return `<option value="${i}" ${selected===i?'selected':''}>${String(i+1).padStart(2,'0')} · ${escapeHtml(name)}</option>`;
     });
@@ -288,7 +292,7 @@
   function persist() {
     captureAllCurrentSources();
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, perkSourceNames, waves: waveRows, source: sourceName, masteredCards }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, waves: waveRows, source: sourceName, masteredCards }));
       canPersist = true;
       $('saveStatus').innerHTML = '<span class="status-dot"></span> 저장됨';
     } catch (_) {
@@ -461,12 +465,14 @@ function toggleBotPlus(name,kind){
 }
 function renderBotStat(name,index,entry,level,editable){
   const [label,max,base,increase,unit]=entry;
-  const actual=Math.round((base+increase*level)*100)/100;
+  const saved=ensureBotStats(name);
+  const adjustment=label==='쿨다운'?-Math.max(0,Math.min(25,Number(saved.cooldownLab)||0)):label==='지속시간'&&['골봇','증폭봇','봇봇'].includes(name)?Math.max(0,Math.min(20,Number(saved.durationLab)||0))*.5:0;
+  const actual=Math.round((base+increase*level+adjustment)*100)/100;
   const n=Number.isInteger(actual)?String(actual):actual.toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
   return `<div class="bot-stat ${level===max?'is-max':''}">
     <div class="bot-stat-name">${escapeHtml(label)}${level===max?'<span class="bot-max">MAX</span>':''}</div>
     <div class="bot-stat-level">${level} <span>/ ${max}</span></div>
-    <div class="bot-stat-value">${n}${escapeHtml(unit)}</div>
+    <div class="bot-stat-value">${n}${escapeHtml(unit)}${adjustment?` <small title="DAT에서 읽은 연구 효과">(연구 ${adjustment>0?'+':''}${adjustment}초)</small>`:''}</div>
     ${editable?`<div class="tile-buttons"><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="${index}" data-direction="-1" aria-label="${escapeHtml(name)} ${escapeHtml(label)} 감소">−</button><button type="button" data-bot-stat="${escapeHtml(name)}" data-bot-index="${index}" data-direction="1" aria-label="${escapeHtml(name)} ${escapeHtml(label)} 증가">+</button></div>`:''}
   </div>`;
 }
@@ -898,7 +904,7 @@ function openHistory() {
 
   function exportJson() {
     captureAllCurrentSources();
-    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, perkSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
+    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, gameSourceNames:GAME_SOURCE_NAMES, botSourceNames, guardianSourceNames, perkSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
     const blob = new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url;
@@ -922,6 +928,7 @@ function openHistory() {
       if (Array.isArray(parsed.waves) && parsed.waves.length === 24) waveRows = parsed.waves;
       if (Array.isArray(parsed.masteredCards)) masteredCards=parsed.masteredCards.filter(x=>typeof x==='string');
       if(Array.isArray(parsed.gameSourceNames)&&parsed.gameSourceNames.length===5)GAME_SOURCE_NAMES.splice(0,5,...parsed.gameSourceNames);
+      botSourceNames=Array.isArray(parsed.botSourceNames)&&parsed.botSourceNames.length===5?parsed.botSourceNames.slice():GAME_SOURCE_NAMES.slice();
       guardianSourceNames=Array.isArray(parsed.guardianSourceNames)&&parsed.guardianSourceNames.length>=2?parsed.guardianSourceNames.slice(0,2):GAME_SOURCE_NAMES.slice(0,2);
       const savedPerkNames=Array.isArray(parsed.perkSourceNames)&&parsed.perkSourceNames.length>=2&&parsed.perkSourceNames.length<=5?parsed.perkSourceNames:null;
       GAME_SOURCE_COUNT.perks=savedPerkNames?.length||(Array.isArray(parsed.sourceBanks?.perks)&&parsed.sourceBanks.perks.length>=2&&parsed.sourceBanks.perks.length<=5?parsed.sourceBanks.perks.length:2);
@@ -963,8 +970,10 @@ function openHistory() {
             updated[name]={
               levels:clone(stat.levels),
               plusLevel:stat.plusLevel,
-              plusEnabled:typeof old.plusEnabled==='boolean'?old.plusEnabled:(plusUnlocked&&stat.plusLevel>0),
-              plusLocked:old.plusLocked===true
+              plusEnabled:plusUnlocked&&stat.unlocked===true,
+              plusLocked:old.plusLocked===true,
+              cooldownLab:stat.cooldownLab,
+              durationLab:stat.durationLab
             };
           }
           existing.botStats=updated;
@@ -1001,6 +1010,7 @@ function openHistory() {
     if(Array.isArray(data.masteredCards))masteredCards=clone(data.masteredCards);
     GAME_SOURCE_NAMES.splice(0,GAME_SOURCE_COUNT.workshop,...data.gameNames);
     guardianSourceNames=data.guardianNames.slice(0,2);
+    botSourceNames=Array.isArray(data.botNames)&&data.botNames.length===5?data.botNames.slice():GAME_SOURCE_NAMES.slice();
     waveRows=clone(data.waves);
     sourceName=data.source;
     historyEditing=false;

@@ -229,20 +229,40 @@
       throw new Error(`봇 프리셋 '${key}'이 5개 미만입니다.`);
     return holder._items.slice(0,GAME_PRESET_COUNT);
   }
+  // Bot lab selection is separate from medal upgrade levels.
+  const BOT_LAB_FIELDS={
+    '골봇':['goldenBotLevelCooldownSelected',104,108],
+    '봇봇':['botBotLevelCooldownSelected',228,229],
+    '증폭봇':['amplifyBotLevelCooldownSelected',105,109],
+    '화염봇':['flameBotLevelCooldownSelected',102,null],
+    '천둥봇':['thunderBotLevelCooldownSelected',103,null]
+  };
+  function readBotLabs(root,name){
+    const [key,cooldownIndex,durationIndex]=BOT_LAB_FIELDS[name];
+    const research=Array.isArray(root.researchLevel)?root.researchLevel:root.researchLevel?._items;
+    const lab=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max?n:null;
+    return {
+      cooldownLab:lab(root[key],25)??lab(research?.[cooldownIndex],25)??0,
+      durationLab:durationIndex===null?0:(lab(research?.[durationIndex],20)??0)
+    };
+  }
   function readBotPresets(root){
     const bots=BOT_SAVE_FIELDS.map(([key,name])=>[name,botRow(root,key)]);
     return Array.from({length:GAME_PRESET_COUNT},(_,index)=>{
       const enabled=[],botStats={};
       for(const [name,rows] of bots){
         const row=rows[index];
-        if(!row||!Array.isArray(row.levels)||row.levels.length<4||!Array.isArray(row.selectedLevels)||row.selectedLevels.length<4)
+        if(!row||!Array.isArray(row.levels)||row.levels.length<4)
           throw new Error(`봇 '${name}'의 ${index+1}번 저장값을 확인할 수 없습니다.`);
-        if(row.active===true)enabled.push(name);
-        const levels=row.selectedLevels.map((n,i)=>Math.max(Number(n)||0,Number(row.levels[i])||0)).slice(0,4);
+        if(row.unlocked===true&&row.active===true)enabled.push(name);
+        // selectedLevels is the equipped setting; zero is a legitimate value.
+        const selected=row.selectedLevels==null?row.levels:row.selectedLevels;
+        if(!Array.isArray(selected)||selected.length<4)throw new Error('봇 선택 레벨을 확인할 수 없습니다.');
+        const levels=selected.slice(0,4);
         if(levels.some(n=>!Number.isSafeInteger(n)||n<0||n>500))throw new Error('봇 레벨이 올바르지 않습니다.');
         const plusLevel=Number(row.plusLevel);
         if(!Number.isSafeInteger(plusLevel)||plusLevel<0||plusLevel>50)throw new Error('봇+ 레벨이 올바르지 않습니다.');
-        botStats[name]={levels:[levels[3],levels[2],levels[0],levels[1]],plusLevel,plusUnlocked:row.plusUnlocked===true};
+        botStats[name]={levels:[levels[3],levels[2],levels[0],levels[1]],plusLevel,unlocked:row.unlocked===true,plusUnlocked:row.plusUnlocked===true,...readBotLabs(root,name)};
       }
       return {fields:{bot1:enabled.join(' · ')},botStats};
     });
@@ -322,6 +342,7 @@
       source:fileName,
       waves:battles.waves,
       gameNames:root.presetName.slice(0,GAME_PRESET_COUNT),
+      botNames:Array.isArray(root.botPresetName)&&root.botPresetName.length>=GAME_PRESET_COUNT&&root.botPresetName.slice(0,GAME_PRESET_COUNT).every(n=>typeof n==='string')?root.botPresetName.slice(0,GAME_PRESET_COUNT):root.presetName.slice(0,GAME_PRESET_COUNT),
       banks:{workshop,bots,cards:cardData.cards,guardian:guardian.map(({fields})=>({fields})),...(perkPresets?{perks:perkPresets.banks}:{})},
       perkNames:perkPresets?.names||[],
       guardianNames:guardian.map(g=>g.name),
