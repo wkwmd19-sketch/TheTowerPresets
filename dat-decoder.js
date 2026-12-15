@@ -397,5 +397,12 @@
     const root = new Nrbf(inflated).parse();
     return extractBattleRecords(root, file.name);
   }
-  globalThis.TowerDatReader = Object.freeze({readBattleRecords,readAllowedGameData});
+  // Only the separate reroll page consumes this additional allowlisted extractor.
+  async function readRerollData(file){
+    if(!file||file.size>8*1024*1024)throw new Error('8MB 이하의 유효한 DAT 파일을 선택해 주세요.');
+    if(typeof globalThis.TowerReroll?.extract!=='function')throw new Error('부옵 계산기를 먼저 열어 주세요.');
+    const root=new Nrbf(await inflate(await unlockSave(new Uint8Array(await file.arrayBuffer())))).parse();
+    return globalThis.TowerReroll.extract(root);
+  }
+  globalThis.TowerDatReader = Object.freeze({readBattleRecords,readAllowedGameData,readRerollData});
 })();
