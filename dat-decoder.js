@@ -191,7 +191,7 @@
     enhanceUtility:['캐시 보너스+','코인 보너스+','셀/처치 보너스+','무료 업그레이드+','회복 패키지+','적 레벨 건너뛰기+']
   };
   const CARDS_BY_ID=['대미지','공속','체력','체젠','범위','캐시','코인','저속오라',null,null,'치확','적밸','방어','포트리스',null,'무료업','추옵',null,'대포','치코','웨건뛰','인트로','지뢰기절','패확',null,'죽광','네트','슈타','세컨','데몬','에쉴','웨엑','광전사','궁치','핵','광역공격',null,'셀',null,null];
-  const BOT_SAVE_FIELDS=[['goldenBotPresets','골봇'],['botBotPresets','봇봇'],['amplifyBotPresets','증폭봇'],['flameBotPresets','화염봇'],['thunderBotPresets','천둥봇']];
+  const BOT_SAVE_FIELDS=[['flameBotPresets','화염봇'],['thunderBotPresets','천둥봇'],['goldenBotPresets','골봇'],['amplifyBotPresets','증폭봇'],['botBotPresets','봇봇']];
   const GUARDIAN_BY_ENUM=['현상금','투사체 가로채기','공격','위협','돌격','동맹','회수','소환','정찰'];
   function strictMatrix(root,key,minRows){
     const matrix=root[key];

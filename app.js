@@ -463,8 +463,8 @@ function renderWorkshopCards(key,value,editable){
   return `<div class="workshop-level-sections">${groups.map(({category,items})=>`<div class="workshop-level-section">${category?`<h5>${escapeHtml(category)} 강화</h5>`:''}<div class="level-tiles">${items.map(([name,max])=>renderLevelCard(name,values.get(name)||0,max,key,editable)).join('')}</div></div>`).join('')}</div>`;
 }
 const BOT_ALIASES={'골든 봇':'골봇','봇 봇':'봇봇','증폭 봇':'증폭봇','화염 봇':'화염봇','천둥 봇':'천둥봇'};
-const BOT_NAMES=Object.keys(BOT_CONFIG);
-function enabledBots(){return [...new Set(splitStats(current().fields.bot1||'').map(name=>BOT_ALIASES[name]||name))].filter(n=>BOT_CONFIG[n]);}
+const BOT_NAMES=['화염봇','천둥봇','골봇','증폭봇','봇봇'];
+function enabledBots(){const enabled=new Set(splitStats(current().fields.bot1||'').map(name=>BOT_ALIASES[name]||name));return BOT_NAMES.filter(name=>enabled.has(name));}
 function ensureBotStats(name){
   current().botStats ||= {};
   if(!current().botStats[name])current().botStats[name]={levels:[0,0,0,0],plusLevel:0};
