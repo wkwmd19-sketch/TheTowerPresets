@@ -323,28 +323,35 @@
   // v30 adds independent perk-preset slots. The field layout is checked
   // conservatively: unknown/unverified saves do not overwrite manual perks.
   function readPerkPresetBanks(root){
-    // Verified v30 structure: List<PerkPresetData>. Read only the used entries,
-    // never the zero/null-filled backing array. -1 means an unused slot.
-    const labels=globalThis.TOWER_NAME_MAPS?.perks||{};
+    // v30: read only the occupied portion of List<PerkPresetData>.
+    // A present but unsupported record is an explicit error, not a fake 2-slot success.
     const holder=root.perkPresets;
     if(holder==null)return null;
+    const labels=globalThis.TOWER_NAME_MAPS?.perks||{};
+    const known=Object.keys(labels).map(Number);
+    const fail=message=>{throw new Error('특전 프리셋: '+message);};
+    if(known.length<35||!Object.hasOwn(labels,29))fail('특전 목록이 최신 버전이 아닙니다. Ctrl + F5로 새로고침한 후 다시 불러와 주세요.');
     const readList=value=>Array.isArray(value)?value:value&&Array.isArray(value._items)&&Number.isInteger(value._size)&&value._size>=0&&value._size<=value._items.length?value._items.slice(0,value._size):null;
     const rows=readList(holder);
-    if(!rows||rows.length<2||rows.length>5)return null;
-    const known=Object.keys(labels).map(Number);
+    if(!rows||rows.length<2||rows.length>5)fail('저장 슬롯 수를 확인할 수 없습니다.');
     const names=[],banks=[];
-    for(const row of rows){
-      if(!row||row.typeName!=='PerkPresetData'||typeof row.presetName!=='string')return null;
-      const bans=readList(row.bannedPerkIndices),order=readList(row.autoPickOrder),first=readList(row.firstPerkIndices);
-      if(!bans||!order||!first||bans.length>9||order.length>known.length||first.length>3)return null;
+    for(const [index,row] of rows.entries()){
+      const where=(index+1)+'번 ';
+      if(!row||typeof row.presetName!=='string')fail(where+'이름 또는 레코드 누락');
+      const bans=readList(row.bannedPerkIndices),order=readList(row.autoPickOrder);
+      const first=readList(row.firstPerkIndices)??(Number.isInteger(row.firstPerkIndex)?[row.firstPerkIndex]:null);
+      if(!bans||!order||!first||bans.length>9||order.length>known.length||first.length>3)fail(where+'금지·자동선택·첫 특전 배열 확인 실패');
       const valid=n=>Number.isInteger(n)&&(n===-1||Object.hasOwn(labels,n));
-      if(![...bans,...order,...first].every(valid)||first.some(n=>n>=20))return null;
+      const invalid=[...bans,...order,...first].find(n=>!valid(n));
+      if(invalid!==undefined||[...bans,...order,...first].some(n=>!valid(n)))fail(where+'지원하지 않는 특전 번호 '+String(invalid));
+      if(first.some(n=>n>=20))fail(where+'첫 특전 번호 확인 실패');
       const uniqueBan=[...new Set(bans.filter(n=>n!==-1))],banSet=new Set(uniqueBan);
       const priority=[...new Set(order.filter(n=>n!==-1&&!banSet.has(n)))];
       const remaining=known.filter(n=>!banSet.has(n)&&!priority.includes(n));
       const full=[...priority,...remaining,...uniqueBan];
-      const rankLevel=Number.isInteger(root.researchLevel?.[153])?Math.max(0,Math.min(13,root.researchLevel[153])):13;
-      names.push(row.presetName.slice(0,64)||('특전 프리셋 '+(names.length+1)));
+      const research=readList(root.researchLevel);
+      const rankLevel=Number.isInteger(research?.[153])?Math.max(0,Math.min(13,research[153])):13;
+      names.push(row.presetName.slice(0,64)||('특전 프리셋 '+(index+1)));
       banks.push({fields:{
         firstPerks:first.map(n=>n===-1?'':labels[n]).join('\n'),
         perks:'금지 특전 ('+uniqueBan.length+'개):\n'+uniqueBan.map(n=>'• '+labels[n]).join('\n'),
