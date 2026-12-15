@@ -458,3 +458,6 @@ button.perk-order-banned-chip:hover{background:#623030;border-color:#ed7373}
 :root[data-theme=light] .perk-unranked-name.perk-tradeoff{color:#784292}
 @media(max-width:1250px){.perk-unranked-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.perk-unranked-grid{grid-template-columns:1fr}.perk-order-ranked{padding:7px}.perk-order-actions{gap:3px}}
+
+/* v1.1.17: first perk choices, saved per-perk preset */
+.first-perks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.first-perk-slot{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);padding:12px;border-radius:8px;min-width:0}.first-perk-slot>span{font-size:11px;color:var(--muted)}.first-perk-slot>strong{font-size:13px}.first-perk-slot select{width:100%;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--line-strong);padding:9px;border-radius:6px;font:inherit}@media(max-width:860px){.first-perks-grid{grid-template-columns:1fr}}

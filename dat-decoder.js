@@ -179,8 +179,8 @@
   }
   // Import only four explicitly supported domains: battle waves, in-game
   // workshop presets, bot presets, guardian presets, and card presets.
-  // Module presets, lab, targeting, perks and personal operating strategy
-  // are intentionally NOT decoded into import updates.
+  // Module presets, lab, targeting and personal operating strategy are not updated.
+  // Perk presets are imported only when their schema can be verified.
   const GAME_PRESET_COUNT=5;
   const WORKSHOP_LABELS={
     attack:['대미지','공속','치확','치명타 확률','공격 범위','대미지/미터','멀티샷 확률','멀티샷 표적','고속 발사 확률','고속 발사 지속 시간','바운스 샷 확률','바운스 샷 표적','바운스 샷 범위','슈퍼 치명타 확률','슈퍼 치명타 승수','방어구 가르기 확률','방어구 가르기 승수'],
@@ -275,6 +275,102 @@
       return {name:row.presetName,fields:{guardian:slotValues.map(v=>v===-1?'':GUARDIAN_BY_ENUM[v]).join(' | ').replace(/^\s*\|\s*|\s*\|\s*$/g,'').trim()}};
     });
   }
+
+  // v30 adds independent perk-preset slots. The field layout is checked
+  // conservatively: unknown/unverified saves do not overwrite manual perks.
+  function readPerkPresetBanks(root){
+    const labels=globalThis.TOWER_NAME_MAPS?.perks||{};
+    const validIndices=Object.keys(labels).map(Number).filter(Number.isInteger);
+    const getList=value=>{
+      if(Array.isArray(value))return value;
+      if(value&&Array.isArray(value._items)&&Number.isInteger(value._size))return value._items.slice(0,value._size);
+      return null;
+    };
+    const getValue=record=>record&&typeof record==='object'&&'value__' in record?record.value__:record;
+    const readIds=(raw,allowScalar=false)=>{
+      const seq=getList(raw)??(allowScalar&&raw!==undefined&&raw!==null?[raw]:[]);
+      if(!Array.isArray(seq))return null;
+      const result=[];
+      for(const entry of seq){
+        const value=getValue(entry);
+        if(value===null||value===undefined||value===''||value===-1)continue;
+        if(typeof value==='string'&&Object.values(labels).includes(value)){
+          const id=Number(Object.keys(labels).find(k=>labels[k]===value));result.push(id);continue;
+        }
+        if(!Number.isInteger(Number(value))||Number(value)<0)return null;
+        result.push(Number(value));
+      }
+      return result;
+    };
+    const field=(row,keys)=>{
+      if(!row||typeof row!=='object')return undefined;
+      for(const key of keys)if(Object.hasOwn(row,key))return row[key];
+      const actual=Object.keys(row).find(k=>keys.some(name=>name.toLowerCase()===k.toLowerCase()));
+      return actual?row[actual]:undefined;
+    };
+    const banKeys=['bannedPerksIndex','bannedPerksIndices','bannedPerks','banPerks','bannedPerkIndices'];
+    const orderKeys=['autoPickOrder','autoPickPerkOrder','autoPickRanking','autoPickRankingOrder','perkAutoPickOrder','autoPickPerkRanking'];
+    const firstKeys=['firstPerkIndices','firstPerkIndexes','firstPerkChoiceIndices','firstPerks','firstPerkChoices','firstPerkIndex','firstPerkChoice'];
+    const names=['perkPresetNames','perkPresetName','perksPresetNames','perksPresetName','presetPerkNames','presetPerkName'];
+    const matrixRows=(row)=>{
+      const banRaw=field(row,banKeys),orderRaw=field(row,orderKeys),firstRaw=field(row,firstKeys);
+      if(banRaw===undefined||orderRaw===undefined)return null;
+      const bans=readIds(banRaw),order=readIds(orderRaw);
+      if(!bans||!order)return null;
+      let first=readIds(firstRaw,true);
+      if(first===null)return null;
+      first??=[];
+      for(const key of ['firstPerkIndex2','firstPerkIndex3','secondPerkIndex','thirdPerkIndex']){
+        const n=field(row,[key]);if(n!==undefined){const list=readIds(n,true);if(list===null)return null;first.push(...list);}
+      }
+      const unknown=[...bans,...order,...first].filter(n=>!validIndices.includes(n));
+      if(unknown.length)return null; // A new or unmapped perk must not be silently lost.
+      if(bans.length>9||first.length>3||order.length>40)return null;
+      const uniqueBan=[...new Set(bans)],seen=new Set(uniqueBan);
+      const priority=[...new Set(order)].filter(n=>!seen.has(n));
+      const unranked=validIndices.filter(n=>!seen.has(n)&&!priority.includes(n));
+      const full=[...priority,...unranked,...uniqueBan];
+      return {
+        fields:{
+          firstPerks:first.map(n=>labels[n]).join('\n'),
+          perks:`금지 특전 (${uniqueBan.length}개):\n`+uniqueBan.map(n=>`• ${labels[n]}`).join('\n'),
+          perkOrder:full.map((n,i)=>`${String(i+1).padStart(2,'0')}. ${labels[n]}`).join('\n')
+        },
+        perkRankCount:Math.min(13,priority.length)
+      };
+    };
+    // Prefer records with a full per-preset object, not a global perk value.
+    const collections=Object.entries(root)
+      .filter(([key])=>/perk.*preset|preset.*perk/i.test(key))
+      .map(([key,value])=>({key,rows:getList(value)}))
+      .filter(item=>item.rows&&item.rows.length>=2&&item.rows.length<=5&&item.rows.every(row=>row&&typeof row==='object'&&!Array.isArray(row)));
+    for(const {rows} of collections){
+      const banks=rows.map(matrixRows);
+      if(banks.every(Boolean)){
+        return {banks,names:rows.map((row,i)=>String(field(row,['presetName','name','displayName'])||`특전 프리셋 ${i+1}`).slice(0,64))};
+      }
+    }
+    // Some Unity builds save a name array plus parallel matrices.
+    const nameKey=names.find(key=>getList(root[key])?.length>=2&&getList(root[key])?.length<=5);
+    if(!nameKey)return null;
+    const savedNames=getList(root[nameKey]);
+    const parallel=Object.fromEntries(Object.keys(root).map(k=>[k.toLowerCase(),root[k]]));
+    const getMatrix=(keys)=>{
+      for(const k of keys){
+        const exact=parallel[k.toLowerCase()];const list=getList(exact);
+        if(list&&list.length>=savedNames.length)return list;
+      }
+      return null;
+    };
+    const bans=getMatrix(['bannedPerksIndexPresets','bannedPerksPresets','perkPresetBannedPerks','perkPresetBans','presetBannedPerksIndex']);
+    const order=getMatrix(['autoPickOrderPresets','perkPresetAutoPickOrder','perkPresetAutoPickOrders','presetAutoPickOrder','autoPickRankingPresets']);
+    const first=getMatrix(['firstPerkIndexPresets','perkPresetFirstPerkIndex','perkPresetFirstPerks','presetFirstPerkIndex','firstPerksPresets']);
+    if(!bans||!order)return null;
+    const banks=savedNames.map((_,i)=>matrixRows({bannedPerksIndex:bans[i],autoPickOrder:order[i],firstPerkIndices:first?.[i]??[]}));
+    if(banks.some(x=>!x))return null;
+    return {banks,names:savedNames.map((n,i)=>typeof n==='string'&&n.trim()?n.trim().slice(0,64):`특전 프리셋 ${i+1}`)};
+  }
+
   function extractAllowedGameData(root,fileName){
     const battles=extractBattleRecords(root,fileName);
     if(!Array.isArray(root.presetName)||root.presetName.length<GAME_PRESET_COUNT||
@@ -282,11 +378,13 @@
       throw new Error('인게임 프리셋 이름 5개를 확인할 수 없습니다.');
     const workshop=readWorkshopPresets(root),bots=readBotPresets(root),cardData=readCardPresets(root);
     const guardian=readGuardianPresets(root);
+    const perkPresets=readPerkPresetBanks(root);
     return {
       source:fileName,
       waves:battles.waves,
       gameNames:root.presetName.slice(0,GAME_PRESET_COUNT),
-      banks:{workshop,bots,cards:cardData.cards,guardian:guardian.map(({fields})=>({fields}))},
+      banks:{workshop,bots,cards:cardData.cards,guardian:guardian.map(({fields})=>({fields})),...(perkPresets?{perks:perkPresets.banks}:{})},
+      perkNames:perkPresets?.names||[],
       guardianNames:guardian.map(g=>g.name),
       masteredCards:cardData.masteredCards
     };

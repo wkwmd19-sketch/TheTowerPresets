@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const STORAGE_KEY = 'the-tower-idle-preset-archive:v3'; // Keep browser settings from v1.1.1.
-  const SCHEMA_VERSION = 12;
+  const SCHEMA_VERSION = 13;
   const THEME_KEY = 'the-tower-idle-preset-theme:v1';
   const INITIAL = window.TOWER_INITIAL_SNAPSHOT;
   const DEFAULTS = window.TOWER_DEFAULT_PRESETS.map(base => {
@@ -142,24 +142,28 @@
   } catch (_) {}
 
   // DAT imports game preset banks for workshop/bots/cards/guardian plus battle waves.
-  // Modules, lab, priorities, perks and operating strategy remain manual.
+  // Modules, lab, priorities and operating strategy remain manual.
   // Each site loadout points to a shared source slot, or its private custom slot.
   const COMPONENT_FIELDS = Object.freeze({
     workshop:['attack','defense','utility','extras'],
     bots:['bot1'],
     modules:['slot1','slot2','slot3','slot4'],
     guardian:['guardian'],
-    cards:['cards']
+    cards:['cards'],
+    perks:['firstPerks','perks','perkOrder']
   });
   const COMPONENT_GROUPS = Object.keys(COMPONENT_FIELDS);
   const GAME_IDS = ['farm','push','disatk','disuw','disutil'];
-  const GAME_SOURCE_COUNT = {workshop:5,bots:5,cards:5,modules:2,guardian:2};
+  const GAME_SOURCE_COUNT = {workshop:5,bots:5,cards:5,modules:2,guardian:2,perks:2};
   const GAME_SOURCE_NAMES = GAME_IDS.map(id=>INITIAL?.presets?.find(p=>p.id===id)?.name || id);
   let guardianSourceNames=GAME_SOURCE_NAMES.slice(0,2);
+  let perkSourceNames=['특전 프리셋 1','특전 프리셋 2'];
   try {
     const savedNames=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
     if(Array.isArray(savedNames?.gameSourceNames)&&savedNames.gameSourceNames.length===5)GAME_SOURCE_NAMES.splice(0,5,...savedNames.gameSourceNames);
     if(Array.isArray(savedNames?.guardianSourceNames)&&savedNames.guardianSourceNames.length>=2)guardianSourceNames=savedNames.guardianSourceNames.slice(0,2);
+    if(Array.isArray(savedNames?.perkSourceNames)&&savedNames.perkSourceNames.length>=2&&savedNames.perkSourceNames.length<=5){perkSourceNames=savedNames.perkSourceNames.map(n=>String(n).slice(0,64));GAME_SOURCE_COUNT.perks=perkSourceNames.length;}
+    else if(Array.isArray(savedNames?.sourceBanks?.perks)&&savedNames.sourceBanks.perks.length>=2&&savedNames.sourceBanks.perks.length<=5){GAME_SOURCE_COUNT.perks=savedNames.sourceBanks.perks.length;perkSourceNames=Array.from({length:GAME_SOURCE_COUNT.perks},(_,i)=>`특전 프리셋 ${i+1}`);}
   } catch (_) {}
   let sourceBanks = {};
 
@@ -168,6 +172,7 @@
     for(const key of COMPONENT_FIELDS[group])data.fields[key]=String(p.fields?.[key]||'');
     if(group==='workshop')data.workshopLocks=Object.fromEntries(Object.entries(p.workshopLocks||{}).filter(([name,value])=>!name.startsWith('extras:')&&value===true));
     if(group==='bots')data.botStats=clone(p.botStats||{});
+    if(group==='perks')data.perkRankCount=Number.isInteger(p.perkRankCount)?Math.max(0,Math.min(13,p.perkRankCount)):0;
     return data;
   }
   function applySection(p,group,data){
@@ -175,6 +180,7 @@
     for(const key of COMPONENT_FIELDS[group])p.fields[key]=typeof data.fields?.[key]==='string'?data.fields[key].slice(0,10000):'';
     if(group==='workshop')p.workshopLocks=Object.fromEntries(Object.entries(data.workshopLocks||{}).filter(([name,value])=>!name.startsWith('extras:')&&value===true));
     if(group==='bots')p.botStats=clone(data.botStats||{});
+    if(group==='perks')p.perkRankCount=Number.isInteger(data.perkRankCount)?Math.max(0,Math.min(13,data.perkRankCount)):Math.min(13,String(p.fields.perkOrder||'').split('\n').filter(Boolean).length);
   }
   function makeSourceBanks(saved){
     const banks={};
@@ -189,6 +195,7 @@
         for(const key of COMPONENT_FIELDS[group])safe.fields[key]=typeof entry.fields[key]==='string'?entry.fields[key].slice(0,10000):fallback.fields[key];
         if(group==='workshop')safe.workshopLocks=entry.workshopLocks&&typeof entry.workshopLocks==='object'?Object.fromEntries(Object.entries(entry.workshopLocks).filter(([name,value])=>!name.startsWith('extras:')&&value===true)):fallback.workshopLocks;
         if(group==='bots')safe.botStats=entry.botStats&&typeof entry.botStats==='object'?clone(entry.botStats):fallback.botStats;
+        if(group==='perks')safe.perkRankCount=Number.isInteger(entry.perkRankCount)?Math.max(0,Math.min(13,entry.perkRankCount)):fallback.perkRankCount;
         return safe;
       });
     }
@@ -198,7 +205,8 @@
     if(!data)return false;
     return COMPONENT_FIELDS[group].every(key=>String(p.fields?.[key]||'')===String(data.fields?.[key]||''))
       && (group!=='workshop'||JSON.stringify(p.workshopLocks||{})===JSON.stringify(data.workshopLocks||{}))
-      && (group!=='bots'||JSON.stringify(p.botStats||{})===JSON.stringify(data.botStats||{}));
+      && (group!=='bots'||JSON.stringify(p.botStats||{})===JSON.stringify(data.botStats||{}))
+      && (group!=='perks'||(p.perkRankCount||0)===(data.perkRankCount||0));
   }
   function initializeComponentSources(saved){
     sourceBanks=makeSourceBanks(saved?.sourceBanks);
@@ -258,27 +266,28 @@
     if(parsed==='custom'&&!p.customSourceValues[group])p.customSourceValues[group]=captureSection(p,group);
     p.componentSources[group]=parsed;
     applySection(p,group,parsed==='custom'?p.customSourceValues[group]:sourceBanks[group][parsed]);
+    if(group==='perks')normalizePerkRanking(p);
     persist();renderDetails();
-    toast(`${{workshop:'작업장',bots:'봇',modules:'모듈',guardian:'가디언',cards:'카드'}[group]} 프리셋을 변경했습니다.`);
+    toast(`${{workshop:'작업장',bots:'봇',modules:'모듈',guardian:'가디언',cards:'카드',perks:'특전'}[group]} 프리셋을 변경했습니다.`);
   }
   function sourcePicker(group){
     if(!COMPONENT_FIELDS[group])return '';
     const selected=current().componentSources?.[group];
     const count=GAME_SOURCE_COUNT[group];
     const options=Array.from({length:count},(_,i)=>{
-      const name=(group==='guardian'?guardianSourceNames[i]:GAME_SOURCE_NAMES[i])||`게임 ${i+1}`;
+      const name=(group==='guardian'?guardianSourceNames[i]:group==='perks'?perkSourceNames[i]:GAME_SOURCE_NAMES[i])||`게임 ${i+1}`;
       // The module and guardian catalogs have only two save slots.
       return `<option value="${i}" ${selected===i?'selected':''}>${String(i+1).padStart(2,'0')} · ${escapeHtml(name)}</option>`;
     });
     options.unshift(`<option value="custom" ${selected==='custom'?'selected':''}>직접 설정 (이 프리셋 전용)</option>`);
-    return `<label class="group-source-picker"><span>연결 프리셋 <small>${count}종</small></span><select aria-label="${{workshop:'작업장',bots:'봇',modules:'모듈',guardian:'가디언',cards:'카드'}[group]} 연결 프리셋 선택" data-source-group="${group}">${options.join('')}</select></label>`;
+    return `<label class="group-source-picker"><span>연결 프리셋 <small>${count}종</small></span><select aria-label="${{workshop:'작업장',bots:'봇',modules:'모듈',guardian:'가디언',cards:'카드',perks:'특전'}[group]} 연결 프리셋 선택" data-source-group="${group}">${options.join('')}</select></label>`;
   }
 
   function current() { return presets.find(p => p.id === active) || presets[0]; }
   function persist() {
     captureAllCurrentSources();
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, waves: waveRows, source: sourceName, masteredCards }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, presets, sourceBanks, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, perkSourceNames, waves: waveRows, source: sourceName, masteredCards }));
       canPersist = true;
       $('saveStatus').innerHTML = '<span class="status-dot"></span> 저장됨';
     } catch (_) {
@@ -496,9 +505,9 @@ function renderTargets(value,editable){
 }
 function banNames(value){
   const all=[...String(value||'').matchAll(/^•\s*(.+)$/gm)].map(x=>canonicalPerkName(x[1]));
-  if(all.length)return [...new Set(all)].filter(n=>perkNames.includes(n)).slice(0,8);
+  if(all.length)return [...new Set(all)].filter(n=>perkNames.includes(n)).slice(0,9);
   const old=String(value||'').match(/금지 특전[^\n]*?#[^\n]+/)?.[0]||'';
-  return [...new Set((old.match(/#\d+/g)||[]).map(id=>PERK_MAP[id.slice(1)]).filter(Boolean))].slice(0,8);
+  return [...new Set((old.match(/#\d+/g)||[]).map(id=>PERK_MAP[id.slice(1)]).filter(Boolean))].slice(0,9);
 }
 function parsedPerkLines(value){return [...new Set(String(value||'').split('\n').map(s=>canonicalPerkName(s.trim().replace(/^\d+[.．]\s*/, ''))).filter(n=>perkNames.includes(n)))];}
 function fullPerkOrder(value){
@@ -521,7 +530,7 @@ function togglePerkBan(name){
   const selected=banNames(current().fields.perks);
   const index=selected.indexOf(name);
   if(index>=0)selected.splice(index,1);
-  else {if(selected.length>=8){toast('금지 특전은 최대 8개까지만 선택할 수 있습니다.');return;}selected.push(name);}
+  else {if(selected.length>=9){toast('금지 특전은 최대 9개까지만 선택할 수 있습니다.');return;}selected.push(name);}
   const slots=rankCount();
   writeBans(selected);
   // Keep the user's rank-slot count. If a ranked perk is banned, the next
@@ -564,10 +573,16 @@ function fillPerkRanks(){
   writePerkOrder(available,Math.min(13,available.length));
   persist();renderDetails();
 }
+function renderFirstPerks(value,canEdit){
+  const slots=String(value||'').split('\n').slice(0,3).map(canonicalPerkName);
+  while(slots.length<3)slots.push('');
+  const valid=perkNames.filter(n=>Number(Object.keys(PERK_MAP).find(k=>PERK_MAP[k]===n))<20);
+  return '<div class="setting-field first-perks-field"><span class="field-label">첫 특전 선택 · 최대 3회</span><div class="first-perks-grid">'+slots.map((name,i)=>'<label class="first-perk-slot"><span>'+(i+1)+'번째 특전</span>'+(canEdit?'<select data-first-perk-slot="'+i+'" aria-label="'+(i+1)+'번째 첫 특전 선택"><option value="">미설정</option>'+valid.map(v=>'<option value="'+escapeHtml(v)+'" '+(v===name?'selected':'')+'>'+escapeHtml(v)+'</option>').join('')+'</select>':'<strong>'+(name?escapeHtml(name):'미설정')+'</strong>')+'</label>').join('')+'</div></div>';
+}
 function renderPerkBans(value,editable){
-  const selected=banNames(value),full=selected.length>=8;
+  const selected=banNames(value),full=selected.length>=9;
   const badge=name=>editable?`<button type="button" class="perk-chip perk-${perkType(name)} perk-remove-chip" data-perk-ban="${escapeHtml(name)}" aria-label="${escapeHtml(name)} 금지 해제">${escapeHtml(name)} <b class="chip-remove">×</b></button>`:perkChip(name);
-  return `<div class="setting-field perks-field"><span class="field-label">금지 특전 (${selected.length}/8)${editable&&full?' · 8개 선택 완료':''}</span><div class="perk-grid">${selected.map(badge).join('')}</div>${editable?`<details class="perk-edit-details" open><summary>금지 특전 선택 · 선택된 항목을 다시 누르면 해제</summary><div class="perk-toggle-grid">${perkNames.map(name=>{const chosen=selected.includes(name);return `<button type="button" class="perk-choice perk-${perkType(name)} ${chosen?'selected':''}" data-perk-ban="${escapeHtml(name)}" aria-pressed="${chosen}" ${full&&!chosen?'disabled title="8개 모두 지정됨 — 선택된 항목을 해제하세요"':''}><span class="perk-check">${chosen?'✓':'+'}</span>${escapeHtml(name)}</button>`}).join('')}</div></details>`:''}</div>`;
+  return `<div class="setting-field perks-field"><span class="field-label">금지 특전 (${selected.length}/9)${editable&&full?' · 9개 선택 완료':''}</span><div class="perk-grid">${selected.map(badge).join('')}</div>${editable?`<details class="perk-edit-details" open><summary>금지 특전 선택 · 선택된 항목을 다시 누르면 해제</summary><div class="perk-toggle-grid">${perkNames.map(name=>{const chosen=selected.includes(name);return `<button type="button" class="perk-choice perk-${perkType(name)} ${chosen?'selected':''}" data-perk-ban="${escapeHtml(name)}" aria-pressed="${chosen}" ${full&&!chosen?'disabled title="9개 모두 지정됨 — 선택된 항목을 해제하세요"':''}><span class="perk-check">${chosen?'✓':'+'}</span>${escapeHtml(name)}</button>`}).join('')}</div></details>`:''}</div>`;
 }
 function renderPerkOrder(value,editable){
   const available=availablePerkOrder(value),banned=banNames(current().fields.perks);
@@ -715,6 +730,7 @@ function fieldView(group,key,label,value){
   }
   if(group.id==='bots' && key==='bot1')return `<div class="setting-field bots-field">${renderBots(editable)}</div>`;
   if(group.id==='targeting')return `<div class="setting-field target-field"><div class="target-heading">적 우선순위 <span>Lv.2/2</span></div>${renderTargets(value,editable)}</div>`;
+  if(group.id==='perks'&&key==='firstPerks')return renderFirstPerks(value,editable);
   if(group.id==='perks'&&key==='perks')return renderPerkBans(value,editable);
   if(group.id==='perks'&&key==='perkOrder')return renderPerkOrder(value,editable);
   if(group.id==='modules')return renderModules(key,label,value,editable);
@@ -881,7 +897,7 @@ function openHistory() {
 
   function exportJson() {
     captureAllCurrentSources();
-    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
+    const content = { app: 'the-tower-idle-preset-archive', schemaVersion: SCHEMA_VERSION, source: sourceName, waves: waveRows, masteredCards, gameSourceNames:GAME_SOURCE_NAMES, guardianSourceNames, perkSourceNames, exportedAt: new Date().toISOString(), presets, sourceBanks };
     const blob = new Blob([JSON.stringify(content, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url;
@@ -896,18 +912,21 @@ function openHistory() {
     try {
       if (file.size > 1024 * 1024) throw new Error('파일이 너무 큽니다.');
       const parsed = JSON.parse(await file.text());
-      if (parsed.app !== 'the-tower-idle-preset-archive' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(parsed.schemaVersion) || !Array.isArray(parsed.presets)) throw new Error('지원하지 않는 백업 파일입니다.');
+      if (parsed.app !== 'the-tower-idle-preset-archive' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(parsed.schemaVersion) || !Array.isArray(parsed.presets)) throw new Error('지원하지 않는 백업 파일입니다.');
       // Accept five-preset backups from earlier versions; the new tournament is copied from Push_Trn_DS.
       if (!DEFAULTS.filter(p => p.id !== 'tournament').every(p => parsed.presets.some(x => x?.id === p.id && x.fields && typeof x.fields === 'object'))) throw new Error('기존 5개 프리셋을 포함한 백업이 아닙니다.');
       const hasTournament = parsed.presets.some(p => p?.id === 'tournament' && p.fields && typeof p.fields === 'object');
       if (!confirm(hasTournament ? '현재 브라우저에 저장된 6개 프리셋을 백업 파일 내용으로 바꾸시겠습니까?' : '기존 5개 프리셋을 복원하고, 새 토너 프리셋은 토너·등반·방어런 설정을 복사해 만들까요?')) return;
       presets = normalize(parsed); presets.forEach(normalizePerkRanking); active = 'farm'; activeView = 'preset'; editable = false; editSnapshot = null; historyEditing = false;
-      initializeComponentSources(parsed);
       if (Array.isArray(parsed.waves) && parsed.waves.length === 24) waveRows = parsed.waves;
       if (Array.isArray(parsed.masteredCards)) masteredCards=parsed.masteredCards.filter(x=>typeof x==='string');
       if(Array.isArray(parsed.gameSourceNames)&&parsed.gameSourceNames.length===5)GAME_SOURCE_NAMES.splice(0,5,...parsed.gameSourceNames);
       guardianSourceNames=Array.isArray(parsed.guardianSourceNames)&&parsed.guardianSourceNames.length>=2?parsed.guardianSourceNames.slice(0,2):GAME_SOURCE_NAMES.slice(0,2);
+      const savedPerkNames=Array.isArray(parsed.perkSourceNames)&&parsed.perkSourceNames.length>=2&&parsed.perkSourceNames.length<=5?parsed.perkSourceNames:null;
+      GAME_SOURCE_COUNT.perks=savedPerkNames?.length||(Array.isArray(parsed.sourceBanks?.perks)&&parsed.sourceBanks.perks.length>=2&&parsed.sourceBanks.perks.length<=5?parsed.sourceBanks.perks.length:2);
+      perkSourceNames=savedPerkNames?savedPerkNames.map(n=>String(n).slice(0,64)):Array.from({length:GAME_SOURCE_COUNT.perks},(_,i)=>`특전 프리셋 ${i+1}`);
       sourceName = typeof parsed.source === 'string' ? parsed.source : sourceName;
+      initializeComponentSources(parsed);
       if (comparing) closeCompare();
       persist(); renderNavigation(); renderDetails(); renderHistory(); showActiveView(); toast('6개 프리셋을 가져왔습니다.');
     } catch (error) { toast(error instanceof SyntaxError ? 'JSON 파일을 읽을 수 없습니다.' : error.message); }
@@ -961,6 +980,23 @@ function openHistory() {
         }
       }
     }
+    // New v30 perk preset slots are imported only when the save structure is verified.
+    if(Array.isArray(data.banks?.perks)&&data.banks.perks.length>=2&&data.banks.perks.length<=5){
+      const count=data.banks.perks.length;
+      const previous=GAME_SOURCE_COUNT.perks;
+      GAME_SOURCE_COUNT.perks=Math.max(previous,count);
+      while(sourceBanks.perks.length<GAME_SOURCE_COUNT.perks){
+        const fallback=presets.find(p=>p.id===GAME_IDS[sourceBanks.perks.length])||presets[0];
+        sourceBanks.perks.push(captureSection(fallback,'perks'));
+      }
+      for(let i=0;i<count;i++){
+        const next=data.banks.perks[i];
+        if(!next?.fields||!['perks','perkOrder','firstPerks'].every(k=>typeof next.fields[k]==='string'))throw new Error('특전 프리셋 데이터가 불완전하여 갱신하지 않았습니다.');
+        sourceBanks.perks[i]={fields:{...next.fields},perkRankCount:Math.max(0,Math.min(13,Number(next.perkRankCount)||0))};
+      }
+      perkSourceNames=Array.from({length:GAME_SOURCE_COUNT.perks},(_,i)=>String(data.perkNames?.[i]||perkSourceNames[i]||`특전 프리셋 ${i+1}`).slice(0,64));
+      for(const p of presets){const selected=p.componentSources?.perks;if(Number.isInteger(selected)&&selected<count){applySection(p,'perks',sourceBanks.perks[selected]);normalizePerkRanking(p);}}
+    }
     if(Array.isArray(data.masteredCards))masteredCards=clone(data.masteredCards);
     GAME_SOURCE_NAMES.splice(0,GAME_SOURCE_COUNT.workshop,...data.gameNames);
     guardianSourceNames=data.guardianNames.slice(0,2);
@@ -986,11 +1022,12 @@ function openHistory() {
         throw new Error('인게임 프리셋 5개 또는 전투기록 24개 티어를 확인하지 못했습니다.');
       const message=`${file.name} 파일을 정상적으로 읽었습니다.\n\n`+
         `갱신: 불협 전투기록(T1~T24), 작업장 5종, 봇 5종, 카드 5종, 가디언 2종, 카드 마스터리\n`+
-        `유지: 직접 설정 프리셋, 운영방향, 연구실, 모듈, 적 우선순위, 특전 및 잠금 설정\n\n`+
+        (data.banks?.perks?.length?`특전 프리셋 ${data.banks.perks.length}종 (첫 특전·금지·자동선택 순위)\n`:'특전 프리셋: 이 DAT에서 확인되지 않아 기존 설정 유지\n')+
+        `유지: 직접 설정 프리셋, 운영방향, 연구실, 모듈, 적 우선순위 및 잠금 설정\n\n`+
         `연결된 게임 프리셋 값만 교체합니다. 갱신 전 JSON 백업을 권장합니다. 진행할까요?`;
       if(!confirm(message))return;
       applyAllowedImport(data);
-      toast('DAT 전투기록·작업장·봇·가디언·카드 프리셋을 갱신했습니다.');
+      toast(data.banks?.perks?.length?'DAT 데이터와 특전 프리셋을 갱신했습니다.':'특전 프리셋은 찾지 못해 기존 설정을 유지했습니다.');
     } catch (error) {
       console.error('DAT 가져오기 실패:',error);
       alert('DAT 파일을 불러오지 못했습니다.\n'+(error?.message||'알 수 없는 오류'));
@@ -1144,6 +1181,7 @@ function openHistory() {
   $('settingGroups').addEventListener('change',(event)=>{
     const field=event.target;
     if(field.matches('[data-source-group]')) {changeComponentSource(field.dataset.sourceGroup,field.value);return;}
+    if(field.matches('[data-first-perk-slot]')&&editable){const values=String(current().fields.firstPerks||'').split('\n');while(values.length<3)values.push('');values[Number(field.dataset.firstPerkSlot)]=field.value;saveField('firstPerks',values.slice(0,3).join('\n'));return;}
     if(field.matches('[data-module-slot]')) equipModule(field.dataset.moduleSlot,Number(field.dataset.modulePos),field.value);
     else if(field.matches('[data-guardian-slot]')) equipGuardian(Number(field.dataset.guardianSlot),field.value);
   });
