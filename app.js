@@ -773,7 +773,7 @@ function fieldView(group,key,label,value){
   return `<div class="setting-field"><span class="field-label">${safeLabel}</span><div class="field-value ${value?'':'field-empty'}">${value?escapeHtml(value):''}</div></div>`;
 }
 
-const STRATEGY_PANELS=[{"id":"range","title":"거리 설정","fields":[["appliedRange","적용 사거리 (m)","computed"],["cardOrb","카드 오브 거리 (m, 0=자동)","number",30],["workshopOrb","작업장 오브 거리 (m, 0=자동)","number",39],["rangeLevel","사거리 슬라이더 (Lv.)","select",80],["shockwaveLevel","충격파 크기 슬라이더 (Lv.)","select",20]]},{"id":"damage","title":"대미지 상한 슬라이더","fields":[["damageCap","기본 적 체력 대비 상한 단계","select",37]],"help":"37단계는 제한 없음. 개시 질주 동안 해제."},{"id":"uw","title":"궁극무기 슬라이더","fields":[["swampRange","유독성 늪 범위 (Lv.)","locked"],["blackHole","블랙홀 크기 (m)","select",60]]},{"id":"battle","title":"전투 효과","fields":[["spawnAccel","생성 가속기","check"],["swampStun","유독성 늪 기절","check"]],"help":"생성 가속기: 웨이브 가속기 숙련 카드 장착 시 높은 웨이브의 적 등장 확률과 종류 비율을 일찍 적용합니다."},{"id":"weapons","title":"궁극무기","fields":[["smartMissiles","스마트 미사일","check"]]}];
+const STRATEGY_PANELS=[{"id":"range","title":"거리 설정","fields":[["appliedRange","적용 사거리 (m)","computed"],["cardOrb","카드 오브 거리 (m, 0=자동)","number",30],["workshopOrb","작업장 오브 거리 (m, 0=자동)","number",39],["moduleRange","공격 모듈 범위 부옵 (m)","module",30],["rangeLevel","사거리 슬라이더 (Lv.)","select",80],["shockwaveLevel","충격파 크기 슬라이더 (Lv.)","select",20]]},{"id":"damage","title":"대미지 상한 슬라이더","fields":[["damageCap","기본 적 체력 대비 상한 단계","select",37]],"help":"37단계는 제한 없음. 개시 질주 동안 해제."},{"id":"uw","title":"궁극무기 슬라이더","fields":[["swampRange","유독성 늪 범위 (Lv.)","locked"],["blackHole","블랙홀 크기 (m)","select",60]]},{"id":"battle","title":"전투 효과","fields":[["spawnAccel","생성 가속기","check"],["swampStun","유독성 늪 기절","check"]],"help":"생성 가속기: 웨이브 가속기 숙련 카드 장착 시 높은 웨이브의 적 등장 확률과 종류 비율을 일찍 적용합니다."},{"id":"weapons","title":"궁극무기","fields":[["smartMissiles","스마트 미사일","check"]]}];
 const STRATEGY_MARKER="\n--- 운영 세부 설정 ---\n";
 function strategyOptions(key){
   if(key==='rangeLevel'||key==='shockwaveLevel'){
@@ -787,14 +787,22 @@ function strategyOptions(key){
   if(key==='blackHole')return Array.from({length:16},(_,i)=>[String(30+2*i),String(30+2*i)+'m'+(i===15?' · MAX':'')]);
   return [];
 }
-function strategyRange(cfg,cards){
+function strategyRange(cfg,cards,attack){
   const configured=Object.hasOwn(cfg,'rangeLevel')&&/^\d+$/.test(String(cfg.rangeLevel))&&Number(cfg.rangeLevel)<=80;
   const level=configured?Number(cfg.rangeLevel):0;
+  const workshopLevel=Math.max(0,Math.min(79,parseWorkshop(attack).get('공격 범위')||0));
+  const workshop=30+0.5*workshopLevel;
   const equipped=cardNames(cards).includes('범위');
   const factor=equipped?1.45:1;
-  const range=30*factor*(1+0.02*level);
+  const moduleKnown=Object.hasOwn(cfg,'moduleRange')&&String(cfg.moduleRange).trim()!==''&&Number.isFinite(Number(cfg.moduleRange))&&Number(cfg.moduleRange)>=0&&Number(cfg.moduleRange)<=30;
+  const module=moduleKnown?Number(cfg.moduleRange):0;
+  const raw=workshop*factor*(1+0.02*level)+module;
+  // Community model (mytower.app/help/tower-stats), not an official game formula.
+  const reduction=Math.min(0.16,Math.max(0,(raw-80)*0.16/140));
+  const range=raw*(1-reduction);
   const fmt=n=>Number(n.toFixed(2)).toString();
-  return {value:fmt(range)+'m',formula:'30 × '+fmt(factor)+' × '+fmt(1+0.02*level),detail:(equipped?'범위 카드 장착':'범위 카드 미장착')+' · Lv.'+level+(configured?'':' (미설정: Lv.0 기준)')};
+  const corrected=raw>80;
+  return {value:(corrected?'≈ ':'')+fmt(range)+'m',formula:fmt(workshop)+' × '+fmt(factor)+' × '+fmt(1+0.02*level)+' + '+fmt(module)+' = '+fmt(raw)+'m',detail:'작업장 Lv.'+workshopLevel+' · '+(equipped?'범위 카드 장착':'범위 카드 미장착')+' · 연구 Lv.'+level+(configured?'':' (미설정: Lv.0 기준)')+(moduleKnown?'':' · 모듈 미설정: +0m 기준')+(corrected?' · 80m 초과 감소 보정 '+fmt(reduction*100)+'% (추정)':'')};
 }
 function parseStrategy(value){
   const raw=String(value||''),index=raw.lastIndexOf(STRATEGY_MARKER),cfg={};
@@ -831,8 +839,8 @@ function serializeStrategy(data){
   const lines=STRATEGY_PANELS.flatMap(panel=>panel.fields.flatMap(([key,label,type])=>Object.hasOwn(data.cfg,key)?[label+': '+(type==='check'?(data.cfg[key]?'사용':'미사용'):data.cfg[key])]:key==='smartMissiles'?[label+': 미설정']:[]));
   return data.note+STRATEGY_MARKER+lines.join('\n');
 }
-function renderStrategyPanels(value,canEdit,cards){
-  const {note,cfg}=parseStrategy(value),range=strategyRange(cfg,cards);
+function renderStrategyPanels(value,canEdit,cards,attack){
+  const {note,cfg}=parseStrategy(value),range=strategyRange(cfg,cards,attack);
   const panels=STRATEGY_PANELS.map(panel=>{
     const rows=panel.fields.map(([key,label,type,example])=>{
       const known=Object.hasOwn(cfg,key),v=known?cfg[key]:'',id='strategy-'+key;
@@ -848,9 +856,9 @@ function renderStrategyPanels(value,canEdit,cards){
         const legacy=known&&!selected?`<option value="${escapeHtml(v)}" selected disabled>기존값 ${escapeHtml(v)} (범위 외)</option>`:'';
         control=canEdit?`<select class="strategy-select" id="${id}" data-strategy-key="${key}" aria-label="${escapeHtml(label)}"><option value="" ${!known?'selected':''}>미설정</option>${legacy}${options.map(([n,text])=>`<option value="${n}" ${selected&&n===selected[0]?'selected':''}>${escapeHtml(text)}</option>`).join('')}</select>`:`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(selected?selected[1]:known?'기존값 '+v+' (범위 외)':'미설정')}</span>`;
       }else if(canEdit){
-        control=`<input class="strategy-number" type="number" min="0" step="any" inputmode="decimal" id="${id}" data-strategy-key="${key}" value="${escapeHtml(v)}" placeholder="미설정" title="예: ${example}" aria-label="${escapeHtml(label)}">`;
+        control=`<input class="strategy-number" type="number" min="0" ${type==='module'?'max="30"':''} step="any" inputmode="decimal" id="${id}" data-strategy-key="${key}" value="${escapeHtml(v)}" placeholder="미설정" title="예: ${example}" aria-label="${escapeHtml(label)}">`;
       }else{
-        control=`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(known?v+'m':'미설정')}</span>`;
+        control=`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(known?v+'m':type==='module'?'미설정 (+0m 기준)':'미설정')}</span>`;
       }
       const reset=canEdit&&type!=='computed'&&type!=='locked'?`<button type="button" class="strategy-reset" data-strategy-reset="${key}" title="입력값 비우기" aria-label="${escapeHtml(label)} 초기화">↺</button>`:'';
       return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}${type==='computed'?' <small class="strategy-auto-label">자동 계산</small>':''}</label><div class="strategy-row-controls">${control}${reset}</div></div>${type==='computed'?`<p class="strategy-range-detail" data-strategy-range-detail>${escapeHtml(range.formula+' · '+range.detail)}</p>`:''}`;
@@ -907,7 +915,7 @@ function renderStrategyPanels(value,canEdit,cards){
     $('stepToolbar').classList.toggle('hidden', !editable);
     document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',String(el.dataset.step)===String(editStep)));
     const strategy = p.fields.strategy || '';
-    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span>${groupFoldButton('strategy','운영방향')}</div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span></div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable,p.fields.cards)}</div>`;
+    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span>${groupFoldButton('strategy','운영방향')}</div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span></div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable,p.fields.cards,p.fields.attack)}</div>`;
     $('settingNavigation').innerHTML=GROUPS.map(g=>`<button type="button" class="jump-button" data-jump="${g.id}">${escapeHtml(g.title)}</button>`).join('');
     $('settingGroups').innerHTML=GROUPS.map(group => {
       if(group.id==='strategy')return '';
@@ -1385,7 +1393,7 @@ function openHistory() {
       else return;
     }else return;
     saveField('strategy',serializeStrategy(data));
-    const range=strategyRange(data.cfg,current().fields.cards);
+    const range=strategyRange(data.cfg,current().fields.cards,current().fields.attack);
     const output=$('group-strategy').querySelector('[data-strategy-range-output]');
     const detail=$('group-strategy').querySelector('[data-strategy-range-detail]');
     if(output)output.textContent=range.value;
