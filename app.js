@@ -525,7 +525,7 @@ function renderBots(editable){
   </div>`;
 }
 const targetIconClasses={'수호자':'protector','스포트라이드 범위 내':'spotlight','신속':'fast','원거리':'ranged','플릿':'fleet','엘리트':'elite','보스':'boss','프로텍터':'protector','가장 가까운 적':'closest','스포트라이트':'spotlight','탱크':'tank','일반':'basic'};
-const targetAliases={'프로텍터':'수호자','스포트라이트':'스포트라이드 범위 내','스포트라이트 범위 내':'스포트라이드 범위 내'};
+const targetAliases={'Closest':'가장 가까운 적','closest':'가장 가까운 적','Closest Enemy':'가장 가까운 적','프로텍터':'수호자','스포트라이트':'스포트라이드 범위 내','스포트라이트 범위 내':'스포트라이드 범위 내'};
 function targetsFrom(value){return String(value||'').split('→').map(x=>targetAliases[x.trim()]||x.trim()).filter(Boolean);}
 function moveTarget(index,dir){
   const names=targetsFrom(current().fields.priority);const next=index+dir;
@@ -542,9 +542,12 @@ function reorderTarget(from,to){
 function renderTargets(value,editable){
   const names=targetsFrom(value);
   if(!names.length)return '<div class="field-value field-empty">대상 없음</div>';
-  return `<div class="target-list">${names.map((name,i)=>`<div class="target-row ${i>=7?'target-disabled':''} ${editable?'can-drag':''}" ${editable?`draggable="true" data-drag-sort="target" data-drag-index="${i}" title="끌어서 우선순위 변경"`:''}>
+  // Closest is the final effective target; everything after it is unreachable.
+  const closestIndex=names.indexOf('가장 가까운 적');
+  const activeCount=Math.min(7,closestIndex<0?names.length:closestIndex+1);
+  return `<div class="target-list">${names.map((name,i)=>`<div class="target-row ${i>=activeCount?'target-disabled':''} ${editable?'can-drag':''}" ${editable?`draggable="true" data-drag-sort="target" data-drag-index="${i}" title="끌어서 우선순위 변경"`:''}>
     <span class="target-left">${editable?'<span class="drag-grip" aria-hidden="true">⠿</span>':''}<i class="target-icon ${targetIconClasses[name]||'basic'}"></i>${escapeHtml(name)}</span>
-    <span class="target-row-actions"><span class="target-rank">${i<7?i+1:'–'}</span>${editable?`<button type="button" data-target-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="${escapeHtml(name)} 위로 이동">↑</button><button type="button" data-target-move="${i}" data-direction="1" ${i===names.length-1?'disabled':''} aria-label="${escapeHtml(name)} 아래로 이동">↓</button>`:''}</span>
+    <span class="target-row-actions"><span class="target-rank">${i<activeCount?i+1:'–'}</span>${editable?`<button type="button" data-target-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="${escapeHtml(name)} 위로 이동">↑</button><button type="button" data-target-move="${i}" data-direction="1" ${i===names.length-1?'disabled':''} aria-label="${escapeHtml(name)} 아래로 이동">↓</button>`:''}</span>
   </div>`).join('')}</div>`;
 }
 function banNames(value){
