@@ -817,6 +817,40 @@ function renderStrategyPanels(value,canEdit){
   }).join('');
   return `<div class="strategy-panels">${panels}</div><div class="strategy-memo"><label class="field-label" for="strategyInput">운영 메모</label>${canEdit?`<textarea class="field-editor" rows="2" id="strategyInput" data-strategy-note placeholder="추가 운영 메모">${escapeHtml(note)}</textarea>`:`<div class="strategy-value ${note?'':'field-empty'}">${note?escapeHtml(note):'설정된 운영 메모 없음'}</div>`}</div>`;
 }
+  // Display-only preferences; deliberately separate from preset data and JSON backups.
+  const FOLD_KEY = 'the-tower-idle-section-folds:v1';
+  const groupIds = new Set(GROUPS.map(g=>g.id));
+  function loadGroupFolds(){
+    try {
+      const saved=JSON.parse(localStorage.getItem(FOLD_KEY)||'[]');
+      return new Set(Array.isArray(saved)?saved.filter(id=>groupIds.has(id)):[]);
+    } catch(_) { return new Set(); }
+  }
+  const foldedGroups=loadGroupFolds();
+  function groupFoldButton(id,title){
+    const folded=foldedGroups.has(id);
+    return `<button type="button" class="group-fold-button" data-group-fold="${id}" aria-expanded="${!folded}" aria-controls="group-body-${id}" aria-label="${escapeHtml(title)} ${folded?'펼치기':'접기'}"><span class="group-fold-chevron" aria-hidden="true">⌄</span><span class="group-fold-text">${folded?'펼치기':'접기'}</span></button>`;
+  }
+  function applyGroupFold(id){
+    const section=$('group-'+id),body=$('group-body-'+id);
+    if(!section||!body)return;
+    const folded=foldedGroups.has(id);
+    section.classList.toggle('is-group-folded',folded);
+    body.hidden=folded;
+    const button=section.querySelector('[data-group-fold]');
+    if(button){
+      const title=GROUPS.find(g=>g.id===id)?.title||'';
+      button.setAttribute('aria-expanded',String(!folded));
+      button.setAttribute('aria-label',title+' '+(folded?'펼치기':'접기'));
+      button.querySelector('.group-fold-text').textContent=folded?'펼치기':'접기';
+    }
+  }
+  function setGroupFold(id,folded){
+    if(!groupIds.has(id))return;
+    if(folded)foldedGroups.add(id);else foldedGroups.delete(id);
+    applyGroupFold(id);
+    try { localStorage.setItem(FOLD_KEY,JSON.stringify([...foldedGroups])); } catch(_) {}
+  }
   function renderDetails() {
     const p = current();
     const index = presets.findIndex(x => x.id === p.id);
@@ -831,17 +865,18 @@ function renderStrategyPanels(value,canEdit){
     $('stepToolbar').classList.toggle('hidden', !editable);
     document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',String(el.dataset.step)===String(editStep)));
     const strategy = p.fields.strategy || '';
-    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span></div><span class="strategy-note">프리셋별 수동 설정</span></div>${renderStrategyPanels(strategy,editable)}`;
+    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span></div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span>${groupFoldButton('strategy','운영방향')}</div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable)}</div>`;
     $('settingNavigation').innerHTML=GROUPS.map(g=>`<button type="button" class="jump-button" data-jump="${g.id}">${escapeHtml(g.title)}</button>`).join('');
     $('settingGroups').innerHTML=GROUPS.map(group => {
       if(group.id==='strategy')return '';
       const fields=group.id==='perks'?[...group.fields].sort(([a],[b])=>['firstPerks','perkOrder','perks'].indexOf(a)-['firstPerks','perkOrder','perks'].indexOf(b)):group.fields;
       if(!fields.length)return '';
       return `<section id="group-${group.id}" class="setting-group group-${group.id}" data-columns="${group.columns}" aria-label="${escapeHtml(group.title)}">
-        <div class="group-heading"><div class="group-heading-title"><span class="group-number">${group.number}</span><span class="group-title-block"><h4>${escapeHtml(group.title)}</h4></span></div>${sourcePicker(group.id)}</div>
-        <div class="field-grid ${group.id === 'workshop' ? 'field-grid-workshop' : ''}">${fields.map(([key,label])=>fieldView(group,key,label,p.fields[key] || '')).join('')}</div>
+        <div class="group-heading"><div class="group-heading-title"><span class="group-number">${group.number}</span><span class="group-title-block"><h4>${escapeHtml(group.title)}</h4></span></div><div class="group-heading-actions">${sourcePicker(group.id)}${groupFoldButton(group.id,group.title)}</div></div>
+        <div id="group-body-${group.id}" class="group-body field-grid ${group.id === 'workshop' ? 'field-grid-workshop' : ''}"${foldedGroups.has(group.id)?' hidden':''}>${fields.map(([key,label])=>fieldView(group,key,label,p.fields[key] || '')).join('')}</div>
       </section>`;
     }).join('');
+    GROUPS.forEach(group=>applyGroupFold(group.id));
   }
 
   function beginEdit() {
@@ -1175,6 +1210,8 @@ function openHistory() {
   }
 
   document.addEventListener('click', (event) => {
+    const foldButton=event.target.closest('[data-group-fold]');
+    if(foldButton){const id=foldButton.dataset.groupFold;setGroupFold(id,!foldedGroups.has(id));return;}
     const target = event.target.closest('[data-preset]');
     if (target) setActive(target.dataset.preset);
     const view=event.target.closest('[data-view]');if(view?.dataset.view==='history') openHistory();
@@ -1284,6 +1321,7 @@ function openHistory() {
   $('settingNavigation').addEventListener('click',event=>{
     const b=event.target.closest('[data-jump]');
     if(!b)return;
+    setGroupFold(b.dataset.jump,false);
     $('group-'+b.dataset.jump)?.scrollIntoView({behavior:'smooth',block:'start'});
     document.querySelectorAll('.jump-button').forEach(x=>x.classList.toggle('active',x===b));
   });
