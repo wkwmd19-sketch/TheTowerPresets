@@ -622,41 +622,18 @@ function renderFirstPerks(value,canEdit){
   return '<div class="setting-field first-perks-field"><span class="field-label">첫 특전 선택 · 최대 3회</span><div class="first-perks-grid">'+slots.map((name,i)=>'<label class="first-perk-slot"><span>'+(i+1)+'번째 특전</span>'+(canEdit?'<select data-first-perk-slot="'+i+'" aria-label="'+(i+1)+'번째 첫 특전 선택"><option value="">미설정</option>'+valid.map(v=>'<option value="'+escapeHtml(v)+'" '+(v===name?'selected':'')+'>'+escapeHtml(v)+'</option>').join('')+'</select>':'<strong>'+(name?escapeHtml(name):'미설정')+'</strong>')+'</label>').join('')+'</div></div>';
 }
 function renderPerkBans(value,editable){
-  const selected=banNames(value),full=selected.length>=9;
-  const badge=name=>editable?`<button type="button" class="perk-chip perk-${perkType(name)} perk-remove-chip" data-perk-ban="${escapeHtml(name)}" aria-label="${escapeHtml(name)} 금지 해제">${escapeHtml(name)} <b class="chip-remove">×</b></button>`:perkChip(name);
-  return `<div class="setting-field perks-field"><span class="field-label">금지 특전 (${selected.length}/9)${editable&&full?' · 9개 선택 완료':''}</span><div class="perk-grid">${selected.map(badge).join('')}</div>${editable?`<details class="perk-edit-details" open><summary>금지 특전 선택 · 선택된 항목을 다시 누르면 해제</summary><div class="perk-toggle-grid">${perkNames.map(name=>{const chosen=selected.includes(name);return `<button type="button" class="perk-choice perk-${perkType(name)} ${chosen?'selected':''}" data-perk-ban="${escapeHtml(name)}" aria-pressed="${chosen}" ${full&&!chosen?'disabled title="9개 모두 지정됨 — 선택된 항목을 해제하세요"':''}><span class="perk-check">${chosen?'✓':'+'}</span>${escapeHtml(name)}</button>`}).join('')}</div></details>`:''}</div>`;
+  const selected=banNames(value),split=Math.ceil(selected.length/2);
+  const cell=name=>`<div class="compact-perk-row compact-perk-banned perk-${perkType(name)}"><span class="compact-perk-name">${escapeHtml(name)}</span>${editable?`<button type="button" class="compact-perk-ban" data-perk-ban="${escapeHtml(name)}" aria-pressed="true" aria-label="${escapeHtml(name)} 금지 해제"><span class="compact-perk-tick">✓</span> 금지</button>`:'<span class="compact-perk-ban"><span class="compact-perk-tick">✓</span> 금지</span>'}</div>`;
+  return `<section class="setting-field compact-perk-panel compact-bans"><div class="compact-perk-head"><strong>금지 특전 ${selected.length} / 9개</strong>${editable?'<span>선택 항목을 눌러 금지 해제</span>':''}</div>${selected.length?`<div class="compact-perk-columns"><div class="compact-perk-column">${selected.slice(0,split).map(cell).join('')}</div><div class="compact-perk-column">${selected.slice(split).map(cell).join('')}</div></div>`:'<p class="compact-perk-help">금지된 특전 없음</p>'}</section>`;
 }
 function renderPerkOrder(value,editable){
-  const available=availablePerkOrder(value),banned=banNames(current().fields.perks);
-  const count=Math.min(rankCount(),available.length),unranked=available.slice(count);
-  // Visible in read-only and edit mode, but never sortable or ranked.
-  const bannedSection=banned.length?`<div class="perk-order-banned" aria-label="순위 제외된 금지 특전">
-    <div class="perk-order-banned-title">🔒 금지 특전 · 순위 제외 (${banned.length})</div>
-    <div class="perk-order-banned-list">${banned.map(name=>editable?
-      `<button type="button" class="perk-order-banned-chip" data-perk-ban="${escapeHtml(name)}" aria-label="${escapeHtml(name)} 금지 해제"><span>금지</span>${escapeHtml(name)} <b>× 해제</b></button>`:
-      `<span class="perk-order-banned-chip"><span>금지</span>${escapeHtml(name)}</span>`).join('')}</div>
-  </div>`:'';
-  if(!editable)return `<div class="setting-field perks-field"><span class="field-label">자동 선택 순서 (${count}/13) · 미지정 ${unranked.length}개</span><div class="perk-grid">${available.slice(0,count).map((name,i)=>`<span class="perk-chip perk-${perkType(name)}"><b>#${i+1}</b> ${escapeHtml(name)}</span>`).join('')}</div>${unranked.length?`<details class="perk-order-details"><summary>순위 미지정 특전 ${unranked.length}개 펼치기</summary><div class="perk-grid perk-grid-extra">${unranked.map(name=>`<span class="perk-chip perk-unranked perk-${perkType(name)}">${escapeHtml(name)}</span>`).join('')}</div></details>`:''}${bannedSection}</div>`;
-  const ranked=available.slice(0,count);
-  return `<div class="setting-field perks-field">
-    <div class="perk-order-section-heading"><span class="field-label">자동선택 우선순위 (${count}/13)</span>${count<13?'<button type="button" class="perk-rank-fill" data-perk-fill aria-label="13위까지 자동 선택 우선순위 채우기">＋ 13위까지 채우기</button>':''}</div>
-    <p class="perk-rank-help">위아래 버튼이나 드래그로 순서를 바꿀 수 있어. 미지정 특전을 위로 끌어오거나 + 버튼으로 추가할 수 있어.</p>
-    <div class="perk-order-editor perk-order-ranked" role="list" aria-label="1~13위 자동 선택 특전">
-      ${ranked.map((name,i)=>`<div class="perk-order-row can-drag" draggable="true" data-drag-sort="perk" data-drag-index="${i}" role="listitem" title="드래그하여 순서 변경">
-        <span class="drag-grip" aria-hidden="true">⠿</span><span class="perk-order-rank">${String(i+1).padStart(2,'0')}</span>${perkChip(name)}
-        <span class="perk-order-actions"><button type="button" data-perk-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="${escapeHtml(name)} 위로">↑</button><button type="button" data-perk-move="${i}" data-direction="1" ${i===available.length-1?'disabled':''} aria-label="${escapeHtml(name)} 아래로">↓</button><button type="button" data-perk-remove="${i}" aria-label="${escapeHtml(name)} 순위 제외">×</button></span>
-      </div>`).join('')}
-      ${ranked.length===0?'<div class="perk-rank-empty">지정된 특전이 없어. 아래에서 특전을 추가해 줘.</div>':''}
-    </div>
-    <section class="perk-unranked-section" aria-label="순위 미지정 특전">
-      <div class="perk-unranked-header"><strong>미지정 특전 <span>${unranked.length}개</span></strong><small>+ 를 눌러 순위에 추가하거나 카드를 드래그</small></div>
-      <div class="perk-unranked-grid" role="list" aria-label="순위 미지정 특전 선택">
-        ${unranked.map((name,j)=>`<div class="perk-unranked-tile can-drag" draggable="true" data-drag-sort="perk" data-drag-index="${count+j}" role="listitem" title="끌어서 위 순위로 이동">
-          <span class="drag-grip" aria-hidden="true">⠿</span><span class="perk-unranked-name perk-${perkType(name)}">${escapeHtml(name)}</span>
-          <button type="button" data-perk-promote="${escapeHtml(name)}" class="perk-unranked-add" aria-label="${escapeHtml(name)} 순위에 추가">＋</button>
-        </div>`).join('')}
-      </div>
-    </section>${bannedSection}</div>`;
+  const available=availablePerkOrder(value),banned=banNames(current().fields.perks),count=Math.min(rankCount(),available.length),full=banned.length>=9;
+  const cell=(name,i)=>{
+    const ranked=i<count,number=i+1,banBtn=editable?`<button type="button" class="compact-perk-ban" data-perk-ban="${escapeHtml(name)}" aria-pressed="false" aria-label="${escapeHtml(name)} 금지" ${full?'disabled title="금지특전 9개 선택 완료"':''}><span class="compact-perk-tick"></span> 금지</button>`:'';
+    const actions=editable?`<span class="compact-perk-actions">${banBtn}<button type="button" data-perk-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="${escapeHtml(name)} 위로">↑</button><button type="button" data-perk-move="${i}" data-direction="1" ${i===available.length-1?'disabled':''} aria-label="${escapeHtml(name)} 아래로">↓</button>${ranked?`<button type="button" data-perk-remove="${i}" title="적용 순위 제외" aria-label="${escapeHtml(name)} 순위 제외">×</button>`:`<button type="button" data-perk-promote="${escapeHtml(name)}" title="적용 순위 추가" aria-label="${escapeHtml(name)} 순위 추가">+</button>`}</span>`:'';
+    return `<div class="compact-perk-row perk-${perkType(name)} ${ranked?'compact-perk-ranked':'compact-perk-unranked'}" ${editable?`draggable="true" data-drag-sort="perk" data-drag-index="${i}"`:''}><span class="compact-perk-name">${editable?'<span class="compact-perk-grip" aria-hidden="true">⠿</span> ':''}<span class="compact-perk-rank">${number}.</span> ${escapeHtml(name)}</span>${actions}</div>`;
+  };
+  return `<section class="setting-field compact-perk-panel"><div class="compact-perk-head"><strong>자동 선택 순서 · 상위 ${count} / 13개 적용</strong>${editable&&count<13?'<button type="button" class="perk-rank-fill" data-perk-fill>＋ 13위까지 채우기</button>':''}</div><p class="compact-perk-help">각 열의 위에서 아래로 순서가 이어집니다. ${editable?'드래그 또는 화살표로 순서를 변경하고 금지 항목을 선택할 수 있습니다.':'왼쪽 상위 적용 순위, 나머지는 미지정 특전입니다.'}</p><div class="compact-perk-columns"><div class="compact-perk-column">${available.slice(0,13).map((name,i)=>cell(name,i)).join('')}</div><div class="compact-perk-column">${available.slice(13).map((name,i)=>cell(name,i+13)).join('')}</div></div></section>`;
 }
 
 /* Equipment catalogs are grouped by reliably identified slot types. Existing custom names stay selectable. */
@@ -794,6 +771,51 @@ function fieldView(group,key,label,value){
   return `<div class="setting-field"><span class="field-label">${safeLabel}</span><div class="field-value ${value?'':'field-empty'}">${value?escapeHtml(value):''}</div></div>`;
 }
 
+const STRATEGY_PANELS=[{"id":"range","title":"거리 설정","fields":[["appliedRange","적용 사거리 (m)","number",30],["cardOrb","카드 오브 거리 (m, 0=자동)","number",30],["workshopOrb","작업장 오브 거리 (m, 0=자동)","number",38.999998],["rangeLevel","사거리 슬라이더 (Lv.)","level",0],["shockwaveLevel","충격파 크기 슬라이더 (Lv.)","level",0]]},{"id":"damage","title":"대미지 상한 슬라이더","fields":[["damageCap","기본 적 체력 대비 상한 단계","stage",37]],"help":"37단계는 제한 없음. 개시 질주 동안 해제."},{"id":"uw","title":"궁극무기 슬라이더","fields":[["swampRange","유독성 늪 범위 (Lv.)","level",30],["blackHole","블랙홀 크기 (m)","number",60]]},{"id":"battle","title":"전투 효과 · 금고 자동화","fields":[["spawnAccel","생성 가속기","check"]],"help":"웨이브 가속기 숙련 카드 장착 시 높은 웨이브의 적 등장 확률과 종류 비율을 일찍 적용합니다."},{"id":"stun","title":"유독성 늪 기절","fields":[["swampStun","유독성 늪 기절","check"]],"help":"유독성 늪의 기절 효과를 사용합니다."}];
+const STRATEGY_MARKER="\n--- 운영 세부 설정 ---\n";
+function parseStrategy(value){
+  const raw=String(value||''),index=raw.lastIndexOf(STRATEGY_MARKER),cfg={};
+  if(index<0){
+    const lv=raw.match(/공격\s*범위\s*Lv\.\s*(\d+)/i),m=raw.match(/(?:공격\s*범위|적용\s*사거리)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b/i);
+    if(lv)cfg.rangeLevel=lv[1];if(m)cfg.appliedRange=m[1];
+    return {note:raw,cfg};
+  }
+  const note=raw.slice(0,index);
+  for(const line of raw.slice(index+STRATEGY_MARKER.length).split('\n')){
+    const sep=line.indexOf(': ');if(sep<0)continue;
+    const label=line.slice(0,sep),value=line.slice(sep+2);
+    for(const panel of STRATEGY_PANELS)for(const [key,name,type] of panel.fields)if(label===name){
+      if(type==='check'&&['사용','미사용'].includes(value))cfg[key]=value==='사용';
+      else if(type!=='check'&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0)cfg[key]=value;
+    }
+  }
+  return {note,cfg};
+}
+function serializeStrategy(data){
+  const lines=STRATEGY_PANELS.flatMap(panel=>panel.fields.flatMap(([key,label,type])=>Object.hasOwn(data.cfg,key)?[label+': '+(type==='check'?(data.cfg[key]?'사용':'미사용'):data.cfg[key])]:[]));
+  return data.note+STRATEGY_MARKER+lines.join('\n');
+}
+function renderStrategyPanels(value,canEdit){
+  const {note,cfg}=parseStrategy(value);
+  const panels=STRATEGY_PANELS.map(panel=>{
+    const rows=panel.fields.map(([key,label,type,example])=>{
+      const known=Object.hasOwn(cfg,key),v=known?cfg[key]:'',id='strategy-'+key;
+      let control;
+      if(type==='check'){
+        control=`<label class="strategy-check-control"><span data-strategy-status="${key}">${known?(v?'사용':'미사용'):'미설정'}</span><input type="checkbox" id="${id}" data-strategy-key="${key}" ${v===true?'checked':''} ${canEdit?'':'disabled'} aria-label="${escapeHtml(label)}"></label>`;
+      }else if(canEdit){
+        const step=type==='level'||type==='stage'?'1':'any';
+        control=`<input class="strategy-number" type="number" min="0" step="${step}" inputmode="${step==='1'?'numeric':'decimal'}" id="${id}" data-strategy-key="${key}" value="${escapeHtml(v)}" placeholder="미설정" title="예: ${example}" aria-label="${escapeHtml(label)}">`;
+      }else{
+        const display=known?(type==='level'?'Lv.'+v:type==='stage'?v+'단계'+(String(v)==='37'?' · 제한 없음':''):v+'m'):'미설정';
+        control=`<span class="strategy-readout ${known?'':'strategy-unset'}">${escapeHtml(display)}</span>`;
+      }
+      return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}</label><div class="strategy-row-controls">${control}${canEdit?`<button type="button" class="strategy-reset" data-strategy-reset="${key}" title="입력값 비우기" aria-label="${escapeHtml(label)} 초기화">↺</button>`:''}</div></div>`;
+    }).join('');
+    return `<section class="strategy-panel strategy-panel-${panel.id}"><div class="strategy-panel-head"><h5>${panel.title}</h5>${canEdit?`<button type="button" class="strategy-reset" data-strategy-reset-panel="${panel.id}" title="이 패널의 수동 입력값 비우기">초기화</button>`:''}</div>${rows}${panel.help?`<p class="strategy-panel-help">${panel.help}</p>`:''}</section>`;
+  }).join('');
+  return `<div class="strategy-panels">${panels}</div><div class="strategy-memo"><label class="field-label" for="strategyInput">운영 메모</label>${canEdit?`<textarea class="field-editor" rows="2" id="strategyInput" data-strategy-note placeholder="추가 운영 메모">${escapeHtml(note)}</textarea>`:`<div class="strategy-value ${note?'':'field-empty'}">${note?escapeHtml(note):'설정된 운영 메모 없음'}</div>`}</div>`;
+}
   function renderDetails() {
     const p = current();
     const index = presets.findIndex(x => x.id === p.id);
@@ -808,11 +830,11 @@ function fieldView(group,key,label,value){
     $('stepToolbar').classList.toggle('hidden', !editable);
     document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',String(el.dataset.step)===String(editStep)));
     const strategy = p.fields.strategy || '';
-    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span></div><span class="strategy-note">프리셋별 수동 설정</span></div>${editable?`<textarea class="field-editor" rows="2" id="strategyInput" data-field="strategy" placeholder="예: 공격 범위 30m · 적 레벨 스킵 조정">${escapeHtml(strategy)}</textarea>`:`<div class="strategy-value ${strategy?'':'field-empty'}">${strategy?escapeHtml(strategy):'설정된 운영 방향 없음'}</div>`}`;
+    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span></div><span class="strategy-note">프리셋별 수동 설정</span></div>${renderStrategyPanels(strategy,editable)}`;
     $('settingNavigation').innerHTML=GROUPS.map(g=>`<button type="button" class="jump-button" data-jump="${g.id}">${escapeHtml(g.title)}</button>`).join('');
     $('settingGroups').innerHTML=GROUPS.map(group => {
       if(group.id==='strategy')return '';
-      const fields=group.fields;
+      const fields=group.id==='perks'?[...group.fields].sort(([a],[b])=>['firstPerks','perkOrder','perks'].indexOf(a)-['firstPerks','perkOrder','perks'].indexOf(b)):group.fields;
       if(!fields.length)return '';
       return `<section id="group-${group.id}" class="setting-group group-${group.id}" data-columns="${group.columns}" aria-label="${escapeHtml(group.title)}">
         <div class="group-heading"><div class="group-heading-title"><span class="group-number">${group.number}</span><span class="group-title-block"><h4>${escapeHtml(group.title)}</h4></span></div>${sourcePicker(group.id)}</div>
@@ -1265,7 +1287,29 @@ function openHistory() {
     document.querySelectorAll('.jump-button').forEach(x=>x.classList.toggle('active',x===b));
   });
   $('group-strategy').addEventListener('input',event=>{
-    if(event.target.matches('[data-field="strategy"]')) saveField('strategy',event.target.value);
+    if(!editable)return;
+    const field=event.target,data=parseStrategy(current().fields.strategy);
+    if(field.matches('[data-strategy-note]'))data.note=field.value;
+    else if(field.matches('[data-strategy-key]')){
+      const key=field.dataset.strategyKey;
+      if(field.type==='checkbox'){
+        data.cfg[key]=field.checked;
+        const status=field.closest('.strategy-check-control')?.querySelector('[data-strategy-status]');
+        if(status)status.textContent=field.checked?'사용':'미사용';
+      }else if(field.value==='')delete data.cfg[key];
+      else if(field.validity.valid&&Number.isFinite(Number(field.value)))data.cfg[key]=field.value;
+      else return;
+    }else return;
+    saveField('strategy',serializeStrategy(data));
+  });
+  $('group-strategy').addEventListener('click',event=>{
+    if(!editable)return;
+    const button=event.target.closest('[data-strategy-reset],[data-strategy-reset-panel]');
+    if(!button)return;
+    const data=parseStrategy(current().fields.strategy);
+    if(button.dataset.strategyReset)delete data.cfg[button.dataset.strategyReset];
+    else for(const [key] of STRATEGY_PANELS.find(p=>p.id===button.dataset.strategyResetPanel)?.fields||[])delete data.cfg[key];
+    saveField('strategy',serializeStrategy(data));renderDetails();
   });
   $('editHistoryButton').addEventListener('click',()=>{historyEditing=!historyEditing;renderHistory();});
   $('historyBody').addEventListener('change',event=>{
