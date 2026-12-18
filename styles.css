@@ -537,3 +537,17 @@ button.perk-order-banned-chip:hover{background:#623030;border-color:#ed7373}
 .toast{bottom:76px}
 @media(max-width:760px){.details-panel{--section-inset:8px}.details-panel>.strategy-top{margin-top:10px}.floating-top-button{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));padding:8px 12px;min-height:40px}.toast{bottom:65px}}
 @media(max-width:590px){.group-heading-title{width:auto;flex:0 1 auto;gap:7px}.group-heading-actions{margin-left:auto}}
+
+/* v1.3.5 — game-style operating controls and automatic tower range. */
+.strategy-select{font:inherit;font-size:12px;width:158px;max-width:100%;min-height:28px;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:4px;padding:3px 7px;background:var(--field);color:var(--text)}
+.strategy-panel-damage .strategy-select{width:190px}
+.strategy-row-controls{min-width:0}
+.strategy-computed{color:#9bd6ff;font-weight:850;min-width:90px}
+.strategy-auto-label{font-size:10px;color:var(--muted);font-weight:600}
+.strategy-range-detail{font-size:10px;color:var(--muted);text-align:right;margin:2px 0 7px;line-height:1.45;overflow-wrap:anywhere}
+.strategy-locked{color:var(--muted);background:var(--panel-2);cursor:not-allowed}
+.strategy-check-status.is-enabled{color:#facc15;font-weight:850}
+.strategy-check-control input:checked{accent-color:#eab308}
+:root[data-theme=light] .strategy-computed{color:#245e8e}
+:root[data-theme=light] .strategy-check-status.is-enabled{color:#8a6200}
+@media(max-width:520px){.strategy-select{width:132px}.strategy-panel-damage .strategy-select{width:155px}.strategy-setting-row{gap:6px}.strategy-row-controls{max-width:60%}}
