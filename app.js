@@ -363,6 +363,7 @@ function showActiveView() {
   $('history').classList.toggle('hidden',activeView!=='history');
   $('details').classList.toggle('hidden',activeView==='history');
   $('sectionNavDock').classList.toggle('hidden',activeView!=='preset'||comparing);
+  $('goTopButton').classList.toggle('hidden',activeView!=='preset'||comparing);
 }
   function splitStats(value) {
     return String(value || '').split(/\n+/).flatMap(line => line.split('·')).map(v => v.trim()).filter(Boolean);
@@ -829,7 +830,7 @@ function renderStrategyPanels(value,canEdit){
   const foldedGroups=loadGroupFolds();
   function groupFoldButton(id,title){
     const folded=foldedGroups.has(id);
-    return `<button type="button" class="group-fold-button" data-group-fold="${id}" aria-expanded="${!folded}" aria-controls="group-body-${id}" aria-label="${escapeHtml(title)} ${folded?'펼치기':'접기'}"><span class="group-fold-chevron" aria-hidden="true">⌄</span><span class="group-fold-text">${folded?'펼치기':'접기'}</span></button>`;
+    return `<button type="button" class="group-fold-button" data-group-fold="${id}" aria-expanded="${!folded}" aria-controls="group-body-${id}" aria-label="${escapeHtml(title)} ${folded?'펼치기':'접기'}"><span class="group-fold-text">${folded?'펼치기':'접기'}</span></button>`;
   }
   function applyGroupFold(id){
     const section=$('group-'+id),body=$('group-body-'+id);
@@ -865,14 +866,14 @@ function renderStrategyPanels(value,canEdit){
     $('stepToolbar').classList.toggle('hidden', !editable);
     document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',String(el.dataset.step)===String(editStep)));
     const strategy = p.fields.strategy || '';
-    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span></div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span>${groupFoldButton('strategy','운영방향')}</div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable)}</div>`;
+    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span>${groupFoldButton('strategy','운영방향')}</div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span></div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable)}</div>`;
     $('settingNavigation').innerHTML=GROUPS.map(g=>`<button type="button" class="jump-button" data-jump="${g.id}">${escapeHtml(g.title)}</button>`).join('');
     $('settingGroups').innerHTML=GROUPS.map(group => {
       if(group.id==='strategy')return '';
       const fields=group.id==='perks'?[...group.fields].sort(([a],[b])=>['firstPerks','perkOrder','perks'].indexOf(a)-['firstPerks','perkOrder','perks'].indexOf(b)):group.fields;
       if(!fields.length)return '';
       return `<section id="group-${group.id}" class="setting-group group-${group.id}" data-columns="${group.columns}" aria-label="${escapeHtml(group.title)}">
-        <div class="group-heading"><div class="group-heading-title"><span class="group-number">${group.number}</span><span class="group-title-block"><h4>${escapeHtml(group.title)}</h4></span></div><div class="group-heading-actions">${sourcePicker(group.id)}${groupFoldButton(group.id,group.title)}</div></div>
+        <div class="group-heading"><div class="group-heading-title"><span class="group-number">${group.number}</span><span class="group-title-block"><h4>${escapeHtml(group.title)}</h4></span>${groupFoldButton(group.id,group.title)}</div><div class="group-heading-actions">${sourcePicker(group.id)}</div></div>
         <div id="group-body-${group.id}" class="group-body field-grid ${group.id === 'workshop' ? 'field-grid-workshop' : ''}"${foldedGroups.has(group.id)?' hidden':''}>${fields.map(([key,label])=>fieldView(group,key,label,p.fields[key] || '')).join('')}</div>
       </section>`;
     }).join('');
