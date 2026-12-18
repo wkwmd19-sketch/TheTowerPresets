@@ -773,13 +773,41 @@ function fieldView(group,key,label,value){
   return `<div class="setting-field"><span class="field-label">${safeLabel}</span><div class="field-value ${value?'':'field-empty'}">${value?escapeHtml(value):''}</div></div>`;
 }
 
-const STRATEGY_PANELS=[{"id":"range","title":"거리 설정","fields":[["appliedRange","적용 사거리 (m)","number",30],["cardOrb","카드 오브 거리 (m, 0=자동)","number",30],["workshopOrb","작업장 오브 거리 (m, 0=자동)","number",38.999998],["rangeLevel","사거리 슬라이더 (Lv.)","level",0],["shockwaveLevel","충격파 크기 슬라이더 (Lv.)","level",0]]},{"id":"damage","title":"대미지 상한 슬라이더","fields":[["damageCap","기본 적 체력 대비 상한 단계","stage",37]],"help":"37단계는 제한 없음. 개시 질주 동안 해제."},{"id":"uw","title":"궁극무기 슬라이더","fields":[["swampRange","유독성 늪 범위 (Lv.)","level",30],["blackHole","블랙홀 크기 (m)","number",60]]},{"id":"battle","title":"전투 효과 · 금고 자동화","fields":[["spawnAccel","생성 가속기","check"]],"help":"웨이브 가속기 숙련 카드 장착 시 높은 웨이브의 적 등장 확률과 종류 비율을 일찍 적용합니다."},{"id":"stun","title":"유독성 늪 기절","fields":[["swampStun","유독성 늪 기절","check"]],"help":"유독성 늪의 기절 효과를 사용합니다."}];
+const STRATEGY_PANELS=[{"id":"range","title":"거리 설정","fields":[["appliedRange","적용 사거리 (m)","computed"],["cardOrb","카드 오브 거리 (m, 0=자동)","number",30],["workshopOrb","작업장 오브 거리 (m, 0=자동)","number",39],["rangeLevel","사거리 슬라이더 (Lv.)","select",80],["shockwaveLevel","충격파 크기 슬라이더 (Lv.)","select",20]]},{"id":"damage","title":"대미지 상한 슬라이더","fields":[["damageCap","기본 적 체력 대비 상한 단계","select",37]],"help":"37단계는 제한 없음. 개시 질주 동안 해제."},{"id":"uw","title":"궁극무기 슬라이더","fields":[["swampRange","유독성 늪 범위 (Lv.)","locked"],["blackHole","블랙홀 크기 (m)","select",60]]},{"id":"battle","title":"전투 효과","fields":[["spawnAccel","생성 가속기","check"],["swampStun","유독성 늪 기절","check"]],"help":"생성 가속기: 웨이브 가속기 숙련 카드 장착 시 높은 웨이브의 적 등장 확률과 종류 비율을 일찍 적용합니다."},{"id":"weapons","title":"궁극무기","fields":[["smartMissiles","스마트 미사일","check"]]}];
 const STRATEGY_MARKER="\n--- 운영 세부 설정 ---\n";
+function strategyOptions(key){
+  if(key==='rangeLevel'||key==='shockwaveLevel'){
+    const max=key==='rangeLevel'?80:20;
+    return Array.from({length:max+1},(_,n)=>[String(n),'Lv.'+n+(n===max?' · MAX':'')]);
+  }
+  if(key==='damageCap')return Array.from({length:38},(_,i)=>{
+    const n=37-i,exp=35-n;
+    return [String(n),n+'단계 - '+(n===37?'제한 없음':n===36?'10%':n===35?'1%':n>=32?String(10**(-exp))+'%':'10^-'+exp+'%')];
+  });
+  if(key==='blackHole')return Array.from({length:16},(_,i)=>[String(30+2*i),String(30+2*i)+'m'+(i===15?' · MAX':'')]);
+  return [];
+}
+function strategyRange(cfg,cards){
+  const configured=Object.hasOwn(cfg,'rangeLevel')&&/^\d+$/.test(String(cfg.rangeLevel))&&Number(cfg.rangeLevel)<=80;
+  const level=configured?Number(cfg.rangeLevel):0;
+  const equipped=cardNames(cards).includes('범위');
+  const factor=equipped?1.45:1;
+  const range=30*factor*(1+0.02*level);
+  const fmt=n=>Number(n.toFixed(2)).toString();
+  return {value:fmt(range)+'m',formula:'30 × '+fmt(factor)+' × '+fmt(1+0.02*level),detail:(equipped?'범위 카드 장착':'범위 카드 미장착')+' · Lv.'+level+(configured?'':' (미설정: Lv.0 기준)')};
+}
 function parseStrategy(value){
   const raw=String(value||''),index=raw.lastIndexOf(STRATEGY_MARKER),cfg={};
   if(index<0){
     const lv=raw.match(/공격\s*범위\s*Lv\.\s*(\d+)/i),m=raw.match(/(?:공격\s*범위|적용\s*사거리)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*m\b/i);
     if(lv)cfg.rangeLevel=lv[1];if(m)cfg.appliedRange=m[1];
+    // Only migrate explicitly labelled legacy settings; retain the entire memo.
+    const orb=raw.match(/(?:추가\s*오브|카드\s*오브(?:\s*거리)?)\s*[:=]\s*(\d+(?:\.\d+)?)\s*m\b/i);
+    const workshop=raw.match(/작업장\s*오브(?:\s*거리)?\s*[:=]\s*(\d+(?:\.\d+)?)\s*m\b/i);
+    if(orb)cfg.cardOrb=orb[1];if(workshop)cfg.workshopOrb=workshop[1];
+    for(const [key,pattern] of [['spawnAccel',/(?:생성\s*가속기|웨엑\s*토글)\s*[:=]\s*(ON|OFF|사용|미사용)/i],['swampStun',/(?:유독성\s*)?늪\s*기절\s*[:=]\s*(ON|OFF|사용|미사용)/i],['smartMissiles',/스마트\s*미사일\s*[:=]\s*(ON|OFF|사용|미사용)/i]]){
+      const hit=raw.match(pattern);if(hit)cfg[key]=/^(on|사용)$/i.test(hit[1]);
+    }
     return {note:raw,cfg};
   }
   const note=raw.slice(0,index);
@@ -791,28 +819,41 @@ function parseStrategy(value){
       else if(type!=='check'&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0)cfg[key]=value;
     }
   }
+  // Smart missile is a new field; import an explicit old memo value only until
+  // the setting is first saved. An intentional reset is kept unset by a marker.
+  if(!Object.hasOwn(cfg,'smartMissiles')){
+    const entry=raw.slice(index+STRATEGY_MARKER.length).split('\n').find(line=>line==='스마트 미사일: 미설정');
+    if(!entry){const hit=note.match(/스마트\s*미사일\s*[:=]\s*(ON|OFF|사용|미사용)/i);if(hit)cfg.smartMissiles=/^(on|사용)$/i.test(hit[1]);}
+  }
   return {note,cfg};
 }
 function serializeStrategy(data){
-  const lines=STRATEGY_PANELS.flatMap(panel=>panel.fields.flatMap(([key,label,type])=>Object.hasOwn(data.cfg,key)?[label+': '+(type==='check'?(data.cfg[key]?'사용':'미사용'):data.cfg[key])]:[]));
+  const lines=STRATEGY_PANELS.flatMap(panel=>panel.fields.flatMap(([key,label,type])=>Object.hasOwn(data.cfg,key)?[label+': '+(type==='check'?(data.cfg[key]?'사용':'미사용'):data.cfg[key])]:key==='smartMissiles'?[label+': 미설정']:[]));
   return data.note+STRATEGY_MARKER+lines.join('\n');
 }
-function renderStrategyPanels(value,canEdit){
-  const {note,cfg}=parseStrategy(value);
+function renderStrategyPanels(value,canEdit,cards){
+  const {note,cfg}=parseStrategy(value),range=strategyRange(cfg,cards);
   const panels=STRATEGY_PANELS.map(panel=>{
     const rows=panel.fields.map(([key,label,type,example])=>{
       const known=Object.hasOwn(cfg,key),v=known?cfg[key]:'',id='strategy-'+key;
       let control;
-      if(type==='check'){
-        control=`<label class="strategy-check-control"><span data-strategy-status="${key}">${known?(v?'사용':'미사용'):'미설정'}</span><input type="checkbox" id="${id}" data-strategy-key="${key}" ${v===true?'checked':''} ${canEdit?'':'disabled'} aria-label="${escapeHtml(label)}"></label>`;
+      if(type==='computed'){
+        control=`<span class="strategy-readout strategy-computed" id="${id}" data-strategy-range-output>${escapeHtml(range.value)}</span>`;
+      }else if(type==='locked'){
+        control=`<span class="strategy-readout strategy-locked" id="${id}" aria-label="잠금 · 미해제">🔒 미해제</span>`;
+      }else if(type==='check'){
+        control=`<label class="strategy-check-control"><span class="strategy-check-status ${v===true?'is-enabled':''}" data-strategy-status="${key}">${known?(v?'사용':'미사용'):'미설정'}</span><input type="checkbox" id="${id}" data-strategy-key="${key}" ${v===true?'checked':''} ${canEdit?'':'disabled'} aria-label="${escapeHtml(label)}"></label>`;
+      }else if(type==='select'){
+        const options=strategyOptions(key),selected=options.find(([n])=>n===String(v));
+        const legacy=known&&!selected?`<option value="${escapeHtml(v)}" selected disabled>기존값 ${escapeHtml(v)} (범위 외)</option>`:'';
+        control=canEdit?`<select class="strategy-select" id="${id}" data-strategy-key="${key}" aria-label="${escapeHtml(label)}"><option value="" ${!known?'selected':''}>미설정</option>${legacy}${options.map(([n,text])=>`<option value="${n}" ${selected&&n===selected[0]?'selected':''}>${escapeHtml(text)}</option>`).join('')}</select>`:`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(selected?selected[1]:known?'기존값 '+v+' (범위 외)':'미설정')}</span>`;
       }else if(canEdit){
-        const step=type==='level'||type==='stage'?'1':'any';
-        control=`<input class="strategy-number" type="number" min="0" step="${step}" inputmode="${step==='1'?'numeric':'decimal'}" id="${id}" data-strategy-key="${key}" value="${escapeHtml(v)}" placeholder="미설정" title="예: ${example}" aria-label="${escapeHtml(label)}">`;
+        control=`<input class="strategy-number" type="number" min="0" step="any" inputmode="decimal" id="${id}" data-strategy-key="${key}" value="${escapeHtml(v)}" placeholder="미설정" title="예: ${example}" aria-label="${escapeHtml(label)}">`;
       }else{
-        const display=known?(type==='level'?'Lv.'+v:type==='stage'?v+'단계'+(String(v)==='37'?' · 제한 없음':''):v+'m'):'미설정';
-        control=`<span class="strategy-readout ${known?'':'strategy-unset'}">${escapeHtml(display)}</span>`;
+        control=`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(known?v+'m':'미설정')}</span>`;
       }
-      return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}</label><div class="strategy-row-controls">${control}${canEdit?`<button type="button" class="strategy-reset" data-strategy-reset="${key}" title="입력값 비우기" aria-label="${escapeHtml(label)} 초기화">↺</button>`:''}</div></div>`;
+      const reset=canEdit&&type!=='computed'&&type!=='locked'?`<button type="button" class="strategy-reset" data-strategy-reset="${key}" title="입력값 비우기" aria-label="${escapeHtml(label)} 초기화">↺</button>`:'';
+      return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}${type==='computed'?' <small class="strategy-auto-label">자동 계산</small>':''}</label><div class="strategy-row-controls">${control}${reset}</div></div>${type==='computed'?`<p class="strategy-range-detail" data-strategy-range-detail>${escapeHtml(range.formula+' · '+range.detail)}</p>`:''}`;
     }).join('');
     return `<section class="strategy-panel strategy-panel-${panel.id}"><div class="strategy-panel-head"><h5>${panel.title}</h5>${canEdit?`<button type="button" class="strategy-reset" data-strategy-reset-panel="${panel.id}" title="이 패널의 수동 입력값 비우기">초기화</button>`:''}</div>${rows}${panel.help?`<p class="strategy-panel-help">${panel.help}</p>`:''}</section>`;
   }).join('');
@@ -866,7 +907,7 @@ function renderStrategyPanels(value,canEdit){
     $('stepToolbar').classList.toggle('hidden', !editable);
     document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',String(el.dataset.step)===String(editStep)));
     const strategy = p.fields.strategy || '';
-    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span>${groupFoldButton('strategy','운영방향')}</div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span></div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable)}</div>`;
+    $('group-strategy').innerHTML=`<div class="group-heading"><div class="group-heading-title"><span class="group-number">01</span><span class="group-title-block"><h4>운영방향</h4></span>${groupFoldButton('strategy','운영방향')}</div><div class="group-heading-actions"><span class="strategy-note">프리셋별 수동 설정</span></div></div><div class="group-body" id="group-body-strategy"${foldedGroups.has('strategy')?' hidden':''}>${renderStrategyPanels(strategy,editable,p.fields.cards)}</div>`;
     $('settingNavigation').innerHTML=GROUPS.map(g=>`<button type="button" class="jump-button" data-jump="${g.id}">${escapeHtml(g.title)}</button>`).join('');
     $('settingGroups').innerHTML=GROUPS.map(group => {
       if(group.id==='strategy')return '';
@@ -1335,12 +1376,20 @@ function openHistory() {
       if(field.type==='checkbox'){
         data.cfg[key]=field.checked;
         const status=field.closest('.strategy-check-control')?.querySelector('[data-strategy-status]');
-        if(status)status.textContent=field.checked?'사용':'미사용';
+        if(status){status.textContent=field.checked?'사용':'미사용';status.classList.toggle('is-enabled',field.checked);}
       }else if(field.value==='')delete data.cfg[key];
-      else if(field.validity.valid&&Number.isFinite(Number(field.value)))data.cfg[key]=field.value;
+      else if(field.tagName==='SELECT'){
+        if(!strategyOptions(key).some(([n])=>n===field.value))return;
+        data.cfg[key]=field.value;
+      }else if(field.validity.valid&&Number.isFinite(Number(field.value)))data.cfg[key]=field.value;
       else return;
     }else return;
     saveField('strategy',serializeStrategy(data));
+    const range=strategyRange(data.cfg,current().fields.cards);
+    const output=$('group-strategy').querySelector('[data-strategy-range-output]');
+    const detail=$('group-strategy').querySelector('[data-strategy-range-detail]');
+    if(output)output.textContent=range.value;
+    if(detail)detail.textContent=range.formula+' · '+range.detail;
   });
   $('group-strategy').addEventListener('click',event=>{
     if(!editable)return;
@@ -1348,7 +1397,7 @@ function openHistory() {
     if(!button)return;
     const data=parseStrategy(current().fields.strategy);
     if(button.dataset.strategyReset)delete data.cfg[button.dataset.strategyReset];
-    else for(const [key] of STRATEGY_PANELS.find(p=>p.id===button.dataset.strategyResetPanel)?.fields||[])delete data.cfg[key];
+    else for(const [key,,type] of STRATEGY_PANELS.find(p=>p.id===button.dataset.strategyResetPanel)?.fields||[])if(type!=='locked'&&type!=='computed')delete data.cfg[key];
     saveField('strategy',serializeStrategy(data));renderDetails();
   });
   $('editHistoryButton').addEventListener('click',()=>{historyEditing=!historyEditing;renderHistory();});
