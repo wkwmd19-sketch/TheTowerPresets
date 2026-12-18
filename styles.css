@@ -551,3 +551,7 @@ button.perk-order-banned-chip:hover{background:#623030;border-color:#ed7373}
 :root[data-theme=light] .strategy-computed{color:#245e8e}
 :root[data-theme=light] .strategy-check-status.is-enabled{color:#8a6200}
 @media(max-width:520px){.strategy-select{width:132px}.strategy-panel-damage .strategy-select{width:155px}.strategy-setting-row{gap:6px}.strategy-row-controls{max-width:60%}}
+
+/* v1.3.8 — visually inactive targets after Closest. Reordering remains available. */
+.target-disabled .target-icon{border-color:var(--muted)}
+.target-disabled .target-rank{color:var(--muted)}
