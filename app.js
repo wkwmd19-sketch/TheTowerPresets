@@ -26,7 +26,8 @@
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fieldLabels = Object.fromEntries(GROUPS.flatMap(group => group.fields));
-  const allKeys = Object.keys(fieldLabels);
+  // Hidden legacy research fields remain in JSON/localStorage for backward compatibility.
+  const allKeys = [...Object.keys(fieldLabels), 'labRange', 'labShockwave'];
   const NEW_FIELDS = new Set(['strategy']);
   /* Metadata used by click-to-level editors; base stats from the game catalog. */
   const BOT_CONFIG = {
