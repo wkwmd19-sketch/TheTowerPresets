@@ -3,13 +3,12 @@ window.TOWER_SCHEMA_VERSION = 13;
 window.TOWER_GROUPS = [
   { id:'strategy', number:'01', title:'운영방향', columns:1, fields:[['strategy','운영 방향']] },
   { id:'workshop', number:'02', title:'작업장', columns:1, fields:[['attack','공격 업그레이드'],['defense','방어 업그레이드'],['utility','유틸리티 업그레이드'],['extras','작업장 강화']] },
-  { id:'laboratory', number:'03', title:'연구실', columns:2, fields:[['labRange','범위'],['labShockwave','충격파 크기']] },
-  { id:'cards', number:'04', title:'카드', columns:1, fields:[['cards','카드 구성']] },
-  { id:'bots', number:'05', title:'봇', columns:1, fields:[['bot1','활성 봇']] },
-  { id:'modules', number:'06', title:'모듈', columns:2, fields:[['slot1','공격'],['slot3','발전기'],['slot2','방어'],['slot4','코어']] },
-  { id:'guardian', number:'07', title:'가디언', columns:1, fields:[['guardian','가디언 설정']] },
-  { id:'targeting', number:'08', title:'적 우선순위', columns:1, fields:[['priority','우선순위']] },
-  { id:'perks', number:'09', title:'특전', columns:1, fields:[['firstPerks','첫 특전 선택'],['perks','금지 특전'],['perkOrder','자동 특전 우선순위']] }
+  { id:'cards', number:'03', title:'카드', columns:1, fields:[['cards','카드 구성']] },
+  { id:'bots', number:'04', title:'봇', columns:1, fields:[['bot1','활성 봇']] },
+  { id:'modules', number:'05', title:'모듈', columns:2, fields:[['slot1','공격'],['slot3','발전기'],['slot2','방어'],['slot4','코어']] },
+  { id:'guardian', number:'06', title:'가디언', columns:1, fields:[['guardian','가디언 설정']] },
+  { id:'targeting', number:'07', title:'적 우선순위', columns:1, fields:[['priority','우선순위']] },
+  { id:'perks', number:'08', title:'특전', columns:1, fields:[['firstPerks','첫 특전 선택'],['perks','금지 특전'],['perkOrder','자동 특전 우선순위']] }
 ];
 window.TOWER_DEFAULT_PRESETS = [
   {
