@@ -842,7 +842,7 @@ function serializeStrategy(data){
 function renderStrategyPanels(value,canEdit,cards,attack){
   const {note,cfg}=parseStrategy(value),range=strategyRange(cfg,cards,attack);
   const panels=STRATEGY_PANELS.map(panel=>{
-    const rows=panel.fields.map(([key,label,type,example])=>{
+    const rows=panel.fields.filter(([key])=>key!=='moduleRange').map(([key,label,type,example])=>{
       const known=Object.hasOwn(cfg,key),v=known?cfg[key]:'',id='strategy-'+key;
       let control;
       if(type==='computed'){
@@ -861,7 +861,7 @@ function renderStrategyPanels(value,canEdit,cards,attack){
         control=`<span class="strategy-readout ${known?'':'strategy-unset'}" id="${id}">${escapeHtml(known?v+'m':type==='module'?'미설정 (+0m 기준)':'미설정')}</span>`;
       }
       const reset=canEdit&&type!=='computed'&&type!=='locked'?`<button type="button" class="strategy-reset" data-strategy-reset="${key}" title="입력값 비우기" aria-label="${escapeHtml(label)} 초기화">↺</button>`:'';
-      return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}${type==='computed'?' <small class="strategy-auto-label">자동 계산</small>':''}</label><div class="strategy-row-controls">${control}${reset}</div></div>${type==='computed'?`<p class="strategy-range-detail" data-strategy-range-detail>${escapeHtml(range.formula+' · '+range.detail)}</p>`:''}`;
+      return `<div class="strategy-setting-row"><label for="${id}">${escapeHtml(label)}${type==='computed'?' <small class="strategy-auto-label">자동 계산</small>':''}</label><div class="strategy-row-controls">${control}${reset}</div></div>`;
     }).join('');
     return `<section class="strategy-panel strategy-panel-${panel.id}"><div class="strategy-panel-head"><h5>${panel.title}</h5>${canEdit?`<button type="button" class="strategy-reset" data-strategy-reset-panel="${panel.id}" title="이 패널의 수동 입력값 비우기">초기화</button>`:''}</div>${rows}${panel.help?`<p class="strategy-panel-help">${panel.help}</p>`:''}</section>`;
   }).join('');
@@ -1395,9 +1395,7 @@ function openHistory() {
     saveField('strategy',serializeStrategy(data));
     const range=strategyRange(data.cfg,current().fields.cards,current().fields.attack);
     const output=$('group-strategy').querySelector('[data-strategy-range-output]');
-    const detail=$('group-strategy').querySelector('[data-strategy-range-detail]');
     if(output)output.textContent=range.value;
-    if(detail)detail.textContent=range.formula+' · '+range.detail;
   });
   $('group-strategy').addEventListener('click',event=>{
     if(!editable)return;
@@ -1405,7 +1403,7 @@ function openHistory() {
     if(!button)return;
     const data=parseStrategy(current().fields.strategy);
     if(button.dataset.strategyReset)delete data.cfg[button.dataset.strategyReset];
-    else for(const [key,,type] of STRATEGY_PANELS.find(p=>p.id===button.dataset.strategyResetPanel)?.fields||[])if(type!=='locked'&&type!=='computed')delete data.cfg[key];
+    else for(const [key,,type] of STRATEGY_PANELS.find(p=>p.id===button.dataset.strategyResetPanel)?.fields||[])if(key!=='moduleRange'&&type!=='locked'&&type!=='computed')delete data.cfg[key];
     saveField('strategy',serializeStrategy(data));renderDetails();
   });
   $('editHistoryButton').addEventListener('click',()=>{historyEditing=!historyEditing;renderHistory();});
